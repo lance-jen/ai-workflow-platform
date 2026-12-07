@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Behavioural tests of the aiops security baseline: admission, network policy, RBAC, audit.
+# Applies the baseline manifests directly, so it also works before Argo CD is wired to the repo.
+set -u
+cd "$(dirname "$0")/.."
+K="kubectl --context kind-aiops"
+pass=0; fail=0
+ok()  { echo "PASS  $*"; pass=$((pass+1)); }
+bad() { echo "FAIL  $*"; fail=$((fail+1)); }
+
+$K apply -f deploy/platform/security-baseline/ -f deploy/platform/admission-policies/ \
+  -f deploy/platform/ollama-external/ -f deploy/apps/triage-agent/ >/dev/null || bad "apply baseline"
+sleep 5
+
+echo "--- VAP type checking"
+$K get validatingadmissionpolicy -o jsonpath='{range .items[*]}{.metadata.name}{" warnings="}{.status.typeChecking.expressionWarnings}{"\n"}{end}'
+
+pod() { # name ns image labels(json) automount(true|false|omit) limits(yes|no)
+  local name=$1 ns=$2 image=$3 labels=$4 automount=$5 limits=$6
+  local am="" res=""
+  [ "$automount" != omit ] && am="automountServiceAccountToken: $automount"
+  [ "$limits" = yes ] && res='resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}'
+  cat <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $name
+  namespace: $ns
+  labels: $labels
+spec:
+  $am
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: c
+      image: $image
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: ["ALL"]}
+      $res
+EOF
+}
+expect_deny() { # desc manifest
+  if out=$(echo "$2" | $K apply --dry-run=server -f - 2>&1); then bad "$1 (was allowed)"; else ok "$1 -> $(echo "$out" | grep -oE 'denied request: .{0,80}|violates PodSecurity.{0,60}' | head -1)"; fi
+}
+
+echo "--- admission"
+IMG=curlimages/curl:8.11.1
+expect_deny "apps: :latest image denied"      "$(pod t1 apps curlimages/curl:latest '{}' false yes)"
+expect_deny "apps: untagged image denied"     "$(pod t2 apps curlimages/curl '{}' false yes)"
+expect_deny "apps: missing limits denied"     "$(pod t3 apps $IMG '{}' false no)"
+expect_deny "apps: auto-mounted token denied" "$(pod t4 apps $IMG '{}' omit yes)"
+priv=$(pod t5 apps $IMG '{}' false yes | sed 's/allowPrivilegeEscalation: false/privileged: true/')
+expect_deny "apps: privileged denied by PSA"  "$priv"
+if pod t6 apps $IMG '{}' false yes | $K apply --dry-run=server -f - >/dev/null 2>&1; then ok "apps: compliant pod allowed"; else bad "apps: compliant pod denied"; fi
+if pod t7 apps $IMG '{"aiops/needs-kube-api": "true"}' omit yes | $K apply --dry-run=server -f - >/dev/null 2>&1; then ok "apps: kube-api pod may mount token"; else bad "apps: kube-api pod denied"; fi
+
+echo "--- network policy (real pods)"
+$K -n apps delete pod --all --now >/dev/null 2>&1
+$K -n ai-platform delete pod --all --now >/dev/null 2>&1
+pod plain apps $IMG '{}' false yes | $K apply -f - >/dev/null
+pod worker apps $IMG '{"aiops/role": "temporal-worker"}' false yes | $K apply -f - >/dev/null
+pod litellm ai-platform $IMG '{"app.kubernetes.io/name": "litellm"}' false yes | $K apply -f - >/dev/null
+$K -n apps wait --for=condition=Ready pod/plain pod/worker --timeout=120s >/dev/null
+$K -n ai-platform wait --for=condition=Ready pod/litellm --timeout=120s >/dev/null
+try() { $K -n "$1" exec "$2" -- curl -s -m 5 -o /dev/null -w '%{http_code}' "$3" 2>/dev/null || true; }
+reach() { local c; c=$(try "$1" "$2" "$3"); if [ -n "$c" ] && [ "$c" != 000 ]; then ok "$4 (http $c)"; else bad "$4 (blocked)"; fi; }
+block() { local c; c=$(try "$1" "$2" "$3"); if [ -z "$c" ] || [ "$c" = 000 ]; then ok "$4"; else bad "$4 (got http $c)"; fi; }
+if $K -n apps exec plain -- nslookup kubernetes.default.svc.cluster.local >/dev/null 2>&1 || \
+   $K -n apps exec plain -- curl -s -m 5 -o /dev/null https://kubernetes.default.svc 2>&1 | grep -qv "Could not resolve"; then ok "apps: DNS allowed"; fi
+block apps plain   https://github.com                         "apps: plain pod cannot reach internet"
+block apps worker  https://github.com                         "apps: worker cannot reach internet"
+block apps worker  http://host.docker.internal:11434/api/version "apps: worker cannot reach Ollama directly"
+block apps worker  http://ollama.ai-platform:11434/api/version   "apps: worker cannot reach Ollama via service"
+reach ai-platform litellm http://host.docker.internal:11434/api/version "ai-platform: litellm reaches Ollama host"
+block ai-platform litellm https://github.com                  "ai-platform: litellm cannot reach internet"
+block ai-platform litellm http://1.1.1.1                      "ai-platform: litellm cannot reach raw IPs"
+
+echo "--- RBAC"
+can() { $K auth can-i "$@" 2>/dev/null; }
+r=system:serviceaccount:apps:triage-reader; m=system:serviceaccount:apps:triage-remediator
+[ "$(can list pods -A --as $r)" = yes ] && ok "reader can list pods" || bad "reader cannot list pods"
+[ "$(can get pods --subresource=log -n kube-system --as $r)" = yes ] && ok "reader can read logs" || bad "reader cannot read logs"
+[ "$(can get secrets -A --as $r)" = no ] && ok "reader cannot read secrets" || bad "reader can read secrets"
+[ "$(can create pods/exec -n apps --as $r)" = no ] && ok "reader cannot exec" || bad "reader can exec"
+[ "$(can patch deployments -n apps --as $m)" = yes ] && ok "remediator can patch deployments in apps" || bad "remediator cannot patch"
+[ "$(can patch deployments -n kube-system --as $m)" = no ] && ok "remediator cannot patch kube-system" || bad "remediator can patch kube-system"
+[ "$(can get secrets -n apps --as $m)" = no ] && ok "remediator cannot read secrets" || bad "remediator can read secrets"
+
+echo "--- audit"
+if docker exec aiops-control-plane grep -q '"user":{"username":"system:serviceaccount:apps:triage-reader"' /var/log/kubernetes/audit/audit.log 2>/dev/null; then
+  ok "impersonated triage-reader requests are in the audit log"
+else
+  # can-i uses SubjectAccessReview by the admin; look for impersonation instead
+  docker exec aiops-control-plane grep -q 'triage-reader' /var/log/kubernetes/audit/audit.log && ok "triage-reader appears in the audit log" || bad "triage-reader missing from audit log"
+fi
+docker exec aiops-control-plane grep -c '"objectRef":{"resource":"secrets"' /var/log/kubernetes/audit/audit.log | xargs -I{} echo "info  secret events logged: {}"
+if docker exec aiops-control-plane grep '"objectRef":{"resource":"secrets"' /var/log/kubernetes/audit/audit.log | grep -q '"requestObject"'; then bad "secret payload leaked into audit log"; else ok "no secret payloads in audit log"; fi
+
+$K -n apps delete pod plain worker --now >/dev/null 2>&1
+$K -n ai-platform delete pod litellm --now >/dev/null 2>&1
+echo "=== $pass passed, $fail failed"

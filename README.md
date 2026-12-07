@@ -67,6 +67,12 @@ Creates the `aiops` kind cluster, turns on API server auditing, installs Cilium 
 ./scripts/check-cluster-dns.sh
 ```
 
+Prove the security baseline behaves as designed:
+
+```bash
+./scripts/verify-security.sh
+```
+
 ## Repository layout
 
 ```

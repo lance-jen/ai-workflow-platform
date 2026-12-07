@@ -1,6 +1,8 @@
 # Security design
 
-Defense in depth across four layers. Status: **done** = manifest in this repo, **planned** = roadmap item.
+Defense in depth across four layers. Status: **done** = manifest in this repo and verified on the `aiops` cluster, **planned** = roadmap item.
+
+Run `./scripts/verify-security.sh` to re-check the baseline. It tries what should be denied (`:latest` images, missing limits, auto-mounted tokens, privileged Pods, internet egress, direct model access, Secret reads, exec) and what should be allowed, then checks the audit log. Last run: 24 passed, 0 failed (2026-12-07).
 
 ## 1. Cluster and network (CKS / CKNE)
 

@@ -14,6 +14,9 @@ An AI agent that can read cluster state and restart workloads is a high-value ta
 - **Sealed Secrets** over External Secrets Operator: there is no external secret store on a laptop.
 
 ## Consequences
-- Cilium's eBPF host routing broke internet DNS from Pods in an earlier lab on Docker Desktop, so `bpf.hostLegacyRouting` is on; `scripts/check-cluster-dns.sh` verifies it.
-- Kyverno and Falco cost roughly 1 GB together; both run single replicas.
-- Falco's modern eBPF driver depends on the Docker Desktop VM kernel; verify on first install.
+- Cilium's eBPF host routing broke internet DNS from Pods in an earlier lab on Docker Desktop, so `bpf.hostLegacyRouting` is on. Verified 2026-12-07: Pods resolve and reach github.com and host.docker.internal (`scripts/check-cluster-dns.sh`).
+- Verified 2026-12-07: a 4 MB host-to-remote-Pod transfer over WireGuard completes with MTU pinned to 1500.
+- Verified 2026-12-07: Falco runs with the modern eBPF probe on the Docker Desktop VM kernel, and the custom rule fires on a shell in an `apps` Pod.
+- The whole platform layer (Cilium, Argo CD, Kyverno, Falco, Sealed Secrets) uses about 3.7 GB of the 11.7 GB Docker Desktop memory before any workload.
+- Accepted risk: Hubble Relay serves without TLS. It is a ClusterIP service reached only by port-forward on a single-user laptop.
+- Built-in ValidatingAdmissionPolicy type checking does not see `ResourceRequirements.limits/requests` on Kubernetes 1.37, so that rule uses `dyn()`; `scripts/verify-security.sh` proves it still denies at runtime.

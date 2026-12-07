@@ -36,9 +36,12 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["pods"]
   validations:
+    # dyn(): the API server's static type checker does not see ResourceRequirements.limits/requests
+    # (status.typeChecking reported "undefined field 'limits'" on Kubernetes 1.37), although the
+    # check works at runtime. dyn() skips static checking for that sub-object only.
     - expression: >-
-        object.spec.containers.all(c, has(c.resources) && has(c.resources.limits) &&
-          'memory' in c.resources.limits && has(c.resources.requests) && 'cpu' in c.resources.requests)
+        object.spec.containers.all(c, has(dyn(c.resources).limits) && 'memory' in dyn(c.resources).limits &&
+          has(dyn(c.resources).requests) && 'cpu' in dyn(c.resources).requests)
       message: "Every container needs a memory limit and a CPU request (unbounded consumption)."
     - expression: >-
         !has(object.spec.hostNetwork) || object.spec.hostNetwork == false

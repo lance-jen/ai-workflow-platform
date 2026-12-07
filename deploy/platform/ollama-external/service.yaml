@@ -1,0 +1,15 @@
+# Ollama runs natively on macOS to use the Metal GPU.
+# In-cluster clients call http://ollama.ai-platform:11434 and never need to know where it lives;
+# moving to vLLM in-cluster or to Bedrock later only changes the LiteLLM config.
+# Egress to it is allowed only for LiteLLM (see security-baseline/netpol-ai-platform.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: ai-platform
+spec:
+  type: ExternalName
+  externalName: host.docker.internal
+  ports:
+    - name: http
+      port: 11434

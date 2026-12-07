@@ -1,0 +1,50 @@
+# LiteLLM is the only workload allowed to reach a model. It accepts calls only from Temporal
+# workers and may leave the cluster only to the Ollama host, by FQDN.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: litellm-ingress
+  namespace: ai-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+          podSelector:
+            matchLabels:
+              aiops/role: temporal-worker
+      ports:
+        - { protocol: TCP, port: 4000 }
+---
+# FQDN egress needs Cilium's DNS proxy: the DNS rule makes Cilium learn which IPs
+# host.docker.internal resolves to, and the toFQDNs rule allows only those.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm-to-ollama-host
+  namespace: ai-platform
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - { port: "53", protocol: ANY }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: host.docker.internal
+      toPorts:
+        - ports:
+            - { port: "11434", protocol: TCP }

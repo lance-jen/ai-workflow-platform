@@ -1,0 +1,59 @@
+# Workers in "apps" may talk only to: Temporal frontend, LiteLLM, the OTel Collector, and
+# (triage agent only) the Kubernetes API. Nothing else, including the internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workers-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      aiops/role: temporal-worker
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: temporal
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: frontend
+      ports:
+        - { protocol: TCP, port: 7233 }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+      ports:
+        - { protocol: TCP, port: 4000 }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: opentelemetry-collector
+      ports:
+        - { protocol: TCP, port: 4317 }
+        - { protocol: TCP, port: 4318 }
+---
+# The triage agent reads cluster state through the API server. Cilium represents the
+# API server as the kube-apiserver entity, which plain NetworkPolicy cannot select.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: triage-to-apiserver
+  namespace: apps
+spec:
+  endpointSelector:
+    matchLabels:
+      aiops/needs-kube-api: "true"
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - { port: "6443", protocol: TCP }

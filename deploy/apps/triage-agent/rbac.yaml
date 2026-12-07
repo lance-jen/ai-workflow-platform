@@ -1,0 +1,74 @@
+# Least privilege for the alert-triage agent, split by risk:
+# - triage-reader: used by the investigation activities. Read-only, cluster wide, no Secrets.
+# - triage-remediator: used only by the remediation activity, which the Temporal workflow runs
+#   after a human approves. It can restart Deployments and delete Pods in "apps" only.
+# Both are audited at RequestResponse level (cluster/audit-policy.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: triage-reader
+  namespace: apps
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aiops-triage-read
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "services", "endpoints", "nodes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  # Deliberately absent: secrets, configmaps, pods/exec, any write verb.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aiops-triage-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: aiops-triage-read
+subjects:
+  - kind: ServiceAccount
+    name: triage-reader
+    namespace: apps
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: triage-remediator
+  namespace: apps
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: triage-remediate
+  namespace: apps
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]          # kubectl rollout restart = patch of a template annotation
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: triage-remediate
+  namespace: apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: triage-remediate
+subjects:
+  - kind: ServiceAccount
+    name: triage-remediator
+    namespace: apps

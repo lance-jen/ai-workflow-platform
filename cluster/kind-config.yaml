@@ -1,0 +1,21 @@
+# Dedicated cluster for the AI workflow platform.
+# Stop the cka / ckne clusters before creating this one: Docker Desktop has ~12 GB.
+#
+# Security-relevant choices:
+# - No kindnet and no kube-proxy: Cilium is the CNI and enforces NetworkPolicy / CiliumNetworkPolicy
+#   (including FQDN egress rules) and replaces kube-proxy.
+# - API server audit logging is switched on by scripts/enable-audit.sh right after creation
+#   (same edit as the CKS exam: static Pod manifest + hostPath volumes).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: aiops
+networking:
+  disableDefaultCNI: true
+  kubeProxyMode: none
+  podSubnet: "10.245.0.0/16"
+  serviceSubnet: "10.97.0.0/16"
+nodes:
+  - role: control-plane
+  - role: worker
+# UIs (Argo CD, Temporal, Grafana, Phoenix, Hubble) are reached with kubectl port-forward,
+# so no host port mappings are needed and nothing clashes with the other clusters.

@@ -1,0 +1,31 @@
+# Falco runtime detection. modern_ebpf needs a BTF-enabled kernel (Docker Desktop's VM kernel);
+# verify in week 1 with: kubectl -n falco logs ds/falco | grep -i driver
+driver:
+  kind: modern_ebpf
+tty: true
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { memory: 512Mi }
+falcosidekick:
+  enabled: true
+  replicaCount: 1
+  webui:
+    enabled: false
+  # Week 4-5: forward alerts to the triage agent's webhook so security events start
+  # a Temporal workflow too.
+  # config:
+  #   webhook:
+  #     address: http://triage-webhook.apps:8080/falco
+customRules:
+  aiops-rules.yaml: |-
+    - rule: Shell in AI workload container
+      desc: An interactive shell started inside an AI agent or gateway container
+      condition: >
+        spawned_process and container
+        and k8s.ns.name in (apps, ai-platform)
+        and proc.name in (shell_binaries)
+      output: >
+        Shell in AI workload (ns=%k8s.ns.name pod=%k8s.pod.name
+        proc=%proc.cmdline user=%user.name image=%container.image.repository)
+      priority: WARNING
+      tags: [aiops, mitre_execution]

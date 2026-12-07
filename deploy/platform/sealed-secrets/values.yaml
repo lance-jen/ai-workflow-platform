@@ -1,0 +1,2 @@
+# kubeseal looks for this name by default
+fullnameOverride: sealed-secrets-controller

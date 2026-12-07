@@ -1,0 +1,41 @@
+# Cilium for the aiops kind cluster. Installed by scripts/bootstrap.sh (a CNI must exist before
+# Argo CD can run), then adopted by the Argo CD "cilium" Application with these same values.
+# k8sServiceHost is set by bootstrap.sh (aiops-control-plane).
+kubeProxyReplacement: true
+k8sServicePort: 6443
+ipam:
+  mode: kubernetes
+routingMode: tunnel
+tunnelProtocol: vxlan
+# Docker Desktop's kind network has MTU 65535; auto-detection breaks large packets once
+# encryption is on (found in the CKNE lab). Pin it.
+MTU: 1500
+bpf:
+  masquerade: true
+  # eBPF host routing bypasses Docker Desktop's DNS DNAT, so Pods could not resolve internet names
+  # in the CKNE lab. Argo CD must reach github.com and LiteLLM must reach host.docker.internal,
+  # so route through the host stack. Verify in week 1 with scripts/check-cluster-dns.sh.
+  hostLegacyRouting: true
+# Transparent encryption of Pod-to-Pod traffic between nodes.
+encryption:
+  enabled: true
+  type: wireguard
+operator:
+  replicas: 1
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+  ui:
+    enabled: true
+  metrics:
+    enabled:
+      - dns
+      - drop
+      - tcp
+      - flow
+      - "policy:sourceContext=app|workload-name|pod|reserved-identity;destinationContext=app|workload-name|pod|dns|reserved-identity;labelsContext=source_namespace,destination_namespace"
+    serviceMonitor:
+      enabled: false   # flip to true once kube-prometheus-stack is installed
+prometheus:
+  enabled: true

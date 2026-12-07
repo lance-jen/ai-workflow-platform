@@ -1,0 +1,11 @@
+# Kyverno is used for what built-in ValidatingAdmissionPolicy cannot do: verifying cosign
+# signatures and SBOM attestations of our own images (week 1-2, once CI signs them).
+# Single replicas to fit the laptop.
+admissionController:
+  replicas: 1
+backgroundController:
+  replicas: 1
+cleanupController:
+  replicas: 1
+reportsController:
+  replicas: 1

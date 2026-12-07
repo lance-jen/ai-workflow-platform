@@ -1,0 +1,15 @@
+[project]
+name = "aiops-workers"
+version = "0.1.0"
+description = "Temporal workers for the AI workflow platform"
+requires-python = ">=3.12"
+dependencies = [
+    "temporalio",
+    "openai",                       # talks to the LiteLLM proxy (OpenAI-compatible)
+    "langgraph",
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]

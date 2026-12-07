@@ -1,0 +1,44 @@
+# Kubernetes API server audit policy. First matching rule wins.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - RequestReceived
+rules:
+  # Noise
+  - level: None
+    resources:
+      - group: ""
+        resources: ["events"]
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+  - level: None
+    users: ["system:kube-proxy", "system:apiserver"]
+  - level: None
+    nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version", "/metrics"]
+  # Never log secret payloads, only who touched them
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "configmaps"]
+      - group: "bitnami.com"
+        resources: ["sealedsecrets"]
+  # Interactive access and privilege changes: full detail
+  - level: RequestResponse
+    resources:
+      - group: ""
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "serviceaccounts/token"]
+      - group: "rbac.authorization.k8s.io"
+        resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+      - group: "admissionregistration.k8s.io"
+        resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings",
+                    "validatingwebhookconfigurations", "mutatingwebhookconfigurations"]
+  # Everything the AI agents' ServiceAccounts do
+  - level: RequestResponse
+    users:
+      - "system:serviceaccount:apps:triage-reader"
+      - "system:serviceaccount:apps:triage-remediator"
+  # Writes elsewhere: request body
+  - level: Request
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+  # Reads: metadata only
+  - level: Metadata

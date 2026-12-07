@@ -1,0 +1,26 @@
+# Argo CD hardening for a local cluster reached only through kubectl port-forward.
+configs:
+  params:
+    server.insecure: true            # TLS terminates at port-forward; no Ingress is exposed
+  cm:
+    exec.enabled: false              # no web terminal into Pods
+    admin.enabled: true              # local only; rotate the initial password after bootstrap
+    users.anonymous.enabled: false
+    timeout.reconciliation: 180s
+    # Do not track Cilium's high-churn runtime objects
+    resource.exclusions: |
+      - apiGroups: ["cilium.io"]
+        kinds: ["CiliumIdentity", "CiliumEndpoint", "CiliumEndpointSlice"]
+        clusters: ["*"]
+  rbac:
+    policy.default: role:readonly
+    policy.csv: |
+      g, admin, role:admin
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 1
+# The chart's default container securityContext already sets runAsNonRoot, drops ALL
+# capabilities, readOnlyRootFilesystem and seccomp RuntimeDefault; keep it.

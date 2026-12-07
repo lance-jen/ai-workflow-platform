@@ -1,0 +1,42 @@
+# Argo CD AppProjects separate what platform components and our own workloads may change.
+# REPO_URL is replaced by scripts/set-repo-url.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Cluster services (CNI, security, Temporal, observability, LiteLLM)
+  sourceRepos:
+    - REPO_URL
+    - https://helm.cilium.io
+    - https://kyverno.github.io/kyverno
+    - https://falcosecurity.github.io/charts
+    - https://bitnami.github.io/sealed-secrets
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: "*" }
+  clusterResourceWhitelist:
+    - { group: "*", kind: "*" }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  description: Our Temporal workers and APIs
+  sourceRepos:
+    - REPO_URL
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: apps }
+  # Workloads may not create cluster-scoped objects (ClusterRoles, webhooks, CRDs, Namespaces)
+  # except the one read-only ClusterRole and its binding for the triage agent.
+  clusterResourceWhitelist:
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+  # ...and may not loosen the network or quota guardrails owned by the platform project.
+  namespaceResourceBlacklist:
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: cilium.io, kind: CiliumNetworkPolicy }
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }

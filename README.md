@@ -1,0 +1,81 @@
+# AI Workflow Platform
+
+A local, GitOps-managed platform for durable AI workflows, built entirely on a laptop:
+
+- **Temporal** for durable execution: retries, timeouts, human-in-the-loop approval, full history
+- **Kubernetes (kind) + Argo CD** for GitOps delivery
+- **Ollama** (native on macOS, Metal GPU) behind a **LiteLLM** gateway, so swapping in Amazon Bedrock is a config change
+- **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Tempo and Phoenix for AI observability
+- **Defense in depth**: audit logging, Cilium network policy and WireGuard, Pod Security Admission, ValidatingAdmissionPolicy, Falco, Sealed Secrets, least-privilege agent RBAC, OWASP LLM Top 10 mitigations. See [docs/security.md](docs/security.md)
+
+> Status: prerequisites and skeleton only. See [docs/roadmap.md](docs/roadmap.md).
+
+## Architecture
+
+```
+bootstrap.sh  kind (no kindnet, no kube-proxy) -> audit log on -> Cilium -> namespaces (PSA) -> Argo CD
+
+GitHub repo (source of truth)
+  └─ Argo CD app-of-apps (sync waves; AppProjects "platform" and "apps")
+       wave -2 Cilium (adopted from bootstrap)
+       wave -1 namespaces, NetworkPolicies
+       wave 0  ValidatingAdmissionPolicies, Kyverno, Sealed Secrets, CloudNativePG
+       wave 1  Falco
+       wave 1  Temporal Server (Postgres persistence)
+       wave 2  kube-prometheus-stack, Tempo, Loki, OTel Collector, Phoenix
+       wave 3  LiteLLM proxy
+       wave 4  Temporal workers (RAG ingestion, alert-triage agent), API
+
+kind cluster "aiops" --(ExternalName Service "ollama")--> Ollama on macOS host
+```
+
+## Planned workloads
+
+1. **Study-notes RAG assistant**: Temporal Schedule re-ingests Markdown notes, LangGraph answers with citations, evaluation runs in CI.
+2. **Kubernetes alert-triage agent**: Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
+
+## Prerequisites
+
+| Tool | Purpose |
+|---|---|
+| Docker Desktop (>= 10 GB memory) | kind nodes |
+| kind, kubectl, helm | cluster and charts |
+| argocd, kubeseal | GitOps and secrets |
+| temporal | local dev server and CLI |
+| ollama | local LLM and embeddings |
+| uv, Python 3.12 | workers |
+
+Check everything with:
+
+```bash
+./scripts/check-prereqs.sh
+```
+
+## Bootstrap
+
+```bash
+./scripts/set-repo-url.sh https://github.com/<you>/ai-workflow-platform.git
+```
+
+```bash
+./scripts/bootstrap.sh
+```
+
+Creates the `aiops` kind cluster, turns on API server auditing, installs Cilium and Argo CD. Once the repo URL is set and pushed, it also registers the root app-of-apps. Then confirm Pods can reach GitHub and the Ollama host:
+
+```bash
+./scripts/check-cluster-dns.sh
+```
+
+## Repository layout
+
+```
+cluster/     kind cluster config
+deploy/      GitOps manifests watched by Argo CD
+  root/      app-of-apps
+  platform/  shared services (Temporal, observability, LiteLLM, ...)
+  apps/      our workloads
+workers/     Temporal workers (Python, uv)
+docs/        roadmap and architecture decision records (ADRs)
+scripts/     prerequisite check and bootstrap
+```

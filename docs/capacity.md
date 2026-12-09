@@ -43,9 +43,10 @@ Before the move the chat model shared the 24 GB laptop with the 11.7 GB VM and t
 | kube-prometheus-stack (2-day retention, 60 s scrape) | ~1.2 GiB measured (Prometheus 0.46, Grafana + sidecars 0.51) |
 | Loki (single binary) + Alloy (2) + OTel Collector | ~0.6 GiB measured |
 | Phoenix (traces and evals; replaces Tempo) | ~0.45 GiB measured |
-| LiteLLM | planned ~0.5 GiB |
+| LiteLLM (1 worker, Postgres-backed) | ~0.7 GiB measured, limit 1.5 GiB; its Prisma migration Job peaks above 1 GiB (limit 2 GiB, runs only on sync) |
 | Workers (2) | planned ~0.5 GiB |
 | **Measured 2026-12-10 (everything but LiteLLM and workers)** | **~7.0 GiB pods, ~8.3 GiB nodes; kube-apiserver alone 1.7 GiB** |
+| **Measured 2026-12-10 with LiteLLM and the Gateway** | **~9.0 GiB nodes of 11.7; laptop 54 % free** |
 | **Full build-out** | **~9.5 GiB nodes** |
 
 ## Savings already taken

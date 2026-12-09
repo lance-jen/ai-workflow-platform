@@ -12,6 +12,9 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It tries what shoul
 | Cilium CNI, kube-proxy replacement, WireGuard node-to-node encryption, Hubble flow logs | `deploy/platform/cilium/values.yaml` | done |
 | Pod Security Admission per namespace (`restricted` for our workloads) | `security-baseline/namespaces.yaml` | done |
 | Default-deny NetworkPolicy, explicit allow lists, FQDN egress to the Ollama host only from LiteLLM | `security-baseline/netpol-*.yaml` | done |
+| MutatingAdmissionPolicy: Pods that do not ask for a ServiceAccount token get none (validated afterwards) | `admission-policies/policies.yaml` | done |
+| Single HTTPS entry point (Cilium Gateway API), loopback-bound, local CA, route allow-list by namespace | `gateway/`, `docs/access.md` | done |
+| One Postgres role per application; LiteLLM cannot read Temporal tables | `database/temporal-pg.yaml` | done |
 | ValidatingAdmissionPolicy: pinned images, resource limits, no hostNetwork, no auto-mounted tokens | `admission-policies/policies.yaml` | done |
 | Least-privilege RBAC: read-only triage reader vs. narrowly scoped remediator | `deploy/apps/triage-agent/rbac.yaml` | done |
 | Falco runtime detection with a custom rule for shells in AI workloads | `deploy/platform/falco/values.yaml` | done |
@@ -49,8 +52,10 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It tries what shoul
 | LLM07 System prompt leakage | No secrets or credentials in prompts |
 | LLM08 Vector and embedding weaknesses | Metadata filtering per source; no cross-tenant collections |
 | LLM09 Misinformation | Answers must cite sources; faithfulness scored in CI and sampled online |
-| LLM10 Unbounded consumption | LiteLLM virtual keys with budgets and rate limits; Temporal timeouts; container limits enforced at admission |
+| LLM10 Unbounded consumption | LiteLLM virtual keys scoped to models, with budgets (shadow prices) and rpm limits, verified: 429 past the rate, rejection past the budget; Temporal timeouts; container limits enforced at admission |
 
 ## Security metrics on the Grafana dashboard
 
 Admission denials (`apiserver_validating_admission_policy_check_total`), Hubble policy drops, Falco events by rule, guardrail and PII-redaction hits, approvals granted vs. rejected, LiteLLM budget rejections.
+
+Telemetry hygiene: the OTel Collector strips request data (trace/request ids, HTTP headers, key hashes) from GenAI metric labels and keeps only `gen_ai.*` and the key alias (`otel-collector/values.yaml`).

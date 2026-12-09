@@ -18,6 +18,10 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio"]
+eval = [
+    "arize-phoenix-client==3.8.0",
+    "pyyaml>=6.0.4",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

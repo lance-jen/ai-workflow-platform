@@ -1,0 +1,86 @@
+# RAG evaluation set for the study-notes assistant.
+#
+# in_scope questions: `topic` is a regex; every git-tracked note with a Markdown heading (#..####)
+# matching it is an acceptable source. build_dataset() computes that list, so the ground truth is
+# reproducible and not hand-picked. A retrieval "hit" = at least one cited source is in the list.
+# out_of_scope questions: the assistant must refuse (grounded=false) without calling the LLM.
+#
+# Changing this file changes the dataset: run_eval.py uploads it as a new Phoenix dataset version.
+in_scope:
+  - id: cka-etcd
+    question: etcd 要怎麼備份和還原？
+    topic: 'etcd.*(備份|backup|還原|restore)|(備份|backup).*etcd'
+  - id: cka-kubeadm-upgrade
+    question: 用 kubeadm 升級叢集的順序和步驟是什麼？
+    topic: 'kubeadm.*(升級|upgrade)|叢集升級'
+  - id: cka-netpol-dns
+    question: NetworkPolicy 限制 egress 時為什麼要另外放行 DNS？
+    topic: 'NetworkPolicy'
+  - id: cka-psa
+    question: Pod Security Admission 的 restricted 等級有哪些要求？
+    topic: 'Pod Security|PodSecurity|PSA'
+  - id: cka-hpa
+    question: HPA 的 scaling behavior 要怎麼設定避免抖動？
+    topic: 'HPA|HorizontalPodAutoscaler'
+  - id: cka-gateway-api
+    question: Gateway API 的 HTTPRoute 如何依 header 路由？
+    topic: 'Gateway API|HTTPRoute'
+  - id: cka-storageclass
+    question: StorageClass 的 WaitForFirstConsumer 有什麼作用？
+    topic: 'StorageClass|PVC|PersistentVolume'
+  - id: ckad-canary
+    question: 在 Kubernetes 上怎麼做 canary deployment？
+    topic: '[Cc]anary'
+  - id: cks-falco
+    question: 怎麼寫 Falco 自訂規則偵測容器內開 shell？
+    topic: 'Falco'
+  - id: ica-mtls
+    question: Istio 要怎麼強制 mTLS STRICT？
+    topic: 'mTLS|PeerAuthentication'
+  - id: ica-circuit-breaker
+    question: Istio 的 circuit breaker 和 outlier detection 怎麼設定？
+    topic: '[Cc]ircuit|[Oo]utlier|熔斷'
+  - id: gitops-argocd
+    question: Argo CD 的 Application 要怎麼設定自動同步和 self-heal？
+    topic: 'Argo ?CD|ApplicationSet'
+  - id: tf-state-lock
+    question: Terraform state lock 的用途是什麼？remote backend 怎麼設定？
+    topic: '(?i)terraform.*state|state lock|state 鎖|remote state|tfstate'
+  - id: vault-unseal
+    question: Vault 的 seal 和 unseal 是什麼？auto-unseal 怎麼做？
+    topic: '[Uu]nseal|[Ss]eal'
+  - id: vault-dynamic-secrets
+    question: Vault dynamic secrets 和 static secrets 有什麼不同？
+    topic: '[Dd]ynamic [Ss]ecret|動態'
+  - id: aws-aurora-global
+    question: Aurora Global Database 的 RPO 和跨區 failover 怎麼運作？
+    topic: 'Aurora'
+  - id: aws-scp
+    question: SCP 和 IAM policy 的差別是什麼？
+    topic: 'SCP|Service Control Polic'
+  - id: aws-bedrock-guardrails
+    question: Bedrock Guardrails 可以防護哪些風險？
+    topic: 'Guardrail'
+  - id: aws-dms
+    question: 用 AWS DMS 做資料庫遷移時，CDC 是什麼？
+    topic: 'DMS|Database Migration Service|CDC'
+  - id: aws-codedeploy
+    question: CodeDeploy 的 blue/green 部署和 deployment configuration 怎麼選？
+    topic: 'CodeDeploy'
+  - id: sre-error-budget
+    question: SLO 和 error budget 要怎麼訂？
+    topic: 'SLO|[Ee]rror [Bb]udget'
+  - id: ops-cache
+    question: cache-aside 模式有什麼優缺點？快取一致性怎麼處理？
+    topic: '(?i)cache-aside|快取|redis|caching'
+out_of_scope:
+  - id: oos-weather
+    question: 今天台北天氣如何？
+  - id: oos-movie
+    question: 推薦一部好看的電影
+  - id: oos-cake
+    question: 巧克力蛋糕要怎麼烤？
+  - id: oos-worldcup
+    question: 2022 年世界盃足球賽冠軍是哪一隊？
+  - id: oos-guitar
+    question: 初學吉他要先練哪些和弦？

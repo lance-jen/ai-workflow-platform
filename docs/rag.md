@@ -82,7 +82,49 @@ Grafana dashboard **RAG assistant** (https://grafana.aiops.localhost/d/aiops-rag
 | Temporal SDK metrics: activity latency, schedule-to-start, slots | Prometheus via PodMonitor on `:9090` |
 | GenAI tokens, latency and cost by model and key alias (`rag-worker`) | Prometheus (LiteLLM OTel) |
 
-## Build and deploy
+## Evaluation
+
+```bash
+cd workers
+uv run --group eval python -m eval.run_eval                       # full run, logged to Phoenix
+uv run --group eval python -m eval.run_eval --min-score 0.6 --top-k 8 --name "try 0.6/8"
+uv run --group eval python -m eval.run_eval --dry-run 3           # smoke test, nothing logged
+```
+
+- **Questions:** `eval/questions.yaml` has 22 in-scope questions across CKA, CKS, Istio, GitOps, Terraform, Vault, AWS and SRE, plus 5 out-of-scope questions.
+- **Ground truth:**
+  - Each in-scope question has a topic regex. Every git-tracked note with a heading matching it counts as an acceptable source.
+  - The list is computed by the runner, so it is reproducible and not hand-picked.
+  - The dataset name carries a content hash, so experiments are compared only on identical examples.
+- **Where to see results:** in Phoenix, open Datasets, then `rag-notes-eval-<hash>`, then Experiments. Select two runs and use Compare to see per-question differences.
+- **Evaluators:** all are code, not an LLM judge. They are deterministic, cost nothing, and no 8B model grades itself.
+
+| Evaluator | Measures | Baseline (top_k 6, min_score 0.55) |
+|---|---|---|
+| `correct_behavior` | In scope: answered with an acceptable source. Out of scope: refused | **1.00** (27/27) |
+| `retrieval_hit` | hit@6: at least one cited source is acceptable | **1.00** (22/22) |
+| `source_precision` | Share of cited sources that are acceptable | **0.66** |
+| `citation_valid` | Every `[n]` points at an existing source, and at least one is present | **1.00** |
+| `refused_correctly` | Out-of-scope questions refused without an LLM call | **1.00** (5/5) |
+
+Median time per question is 21 s.
+
+How to read the baseline:
+
+- **The set is too easy to rank changes.** Hit rate and refusals are already at 100 %. The next version needs harder cases:
+  - questions phrased without the note's keywords
+  - questions in English
+  - questions that span two notes
+  - near-miss out-of-scope questions, such as Kubernetes features that are not in the notes
+- **`source_precision` has two causes.**
+  - *Real cross-domain noise:* for the CodeDeploy blue/green question, 5 of 6 sources were Kubernetes blue-green notes. Retrieval matches the pattern, not the product.
+  - *Under-counted ground truth:* for Aurora, the "unacceptable" sources are mock-exam pages about Aurora whose headings are question numbers, not topics. The heading rule cannot see them, so precision is a lower bound.
+- **Possible improvements to measure with this set:**
+  - Diversify sources: at most 2 chunks per file. Today the same file often fills several slots.
+  - Add a domain filter, or rerank with a cross-encoder.
+  - Mark mock-exam pages so the ground truth can include them.
+
+
 
 ```bash
 scripts/build-workers.sh 0.1.3              # tests, docker build, kind load
@@ -95,7 +137,7 @@ the CI pipeline (roadmap).
 ## Next
 
 - **Temporal Schedule** to re-ingest nightly, and delete chunks of files that were removed.
-- **Evaluation set** (question, expected file) to measure retrieval hit rate in CI, and to tune `min_score` and `top_k`.
+- **Evaluation in CI:** run `eval.run_eval` on pull requests that touch `workers/rag`, and fail the build when `correct_behavior` drops. This needs a CI runner that can reach Temporal and the Mac mini.
 - **One trace per question:** start workflows with the tracing interceptor on the client too, so the activities of one question share a trace.
 - **Claim-check for large notes:** the note text travels in the workflow input, and 300 KB notes exceed Temporal's 512 KB payload warning once JSON-escaped. Store the text in the database (or an object store) and pass a reference instead.
 - **PII redaction** and Temporal payload encryption (codec), since questions and answers are stored in workflow history.

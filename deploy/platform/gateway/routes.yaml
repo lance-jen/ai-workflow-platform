@@ -1,0 +1,121 @@
+# One route per UI/API. Authentication: Argo CD, Grafana, Phoenix and LiteLLM have their own
+# login; Prometheus, Alertmanager, Hubble and Temporal UI have none and rely on the entry
+# point being bound to 127.0.0.1 (see docs/access.md).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["argocd.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: argocd-server, port: 80 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["grafana.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: kube-prometheus-stack-grafana, port: 80 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: prometheus
+  namespace: observability
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["prometheus.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: kube-prometheus-stack-prometheus, port: 9090 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: alertmanager
+  namespace: observability
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["alertmanager.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: kube-prometheus-stack-alertmanager, port: 9093 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: phoenix
+  namespace: observability
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["phoenix.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: phoenix-svc, port: 6006 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["temporal.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: temporal-web, port: 8080 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: hubble
+  namespace: kube-system
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["hubble.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: hubble-ui, port: 80 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: litellm
+  namespace: ai-platform
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["litellm.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: litellm, port: 4000 }
+---
+# Temporal frontend gRPC for the CLI and SDKs on this Mac:
+#   temporal --address temporal-api.aiops.localhost:443 --tls --tls-ca-path ~/.config/aiops-ca/ca.crt
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: temporal-api
+  namespace: temporal
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["temporal-api.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: temporal-frontend, port: 7233 }

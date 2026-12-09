@@ -85,3 +85,20 @@ spec:
       ports:
         - { protocol: TCP, port: 4317 }
         - { protocol: TCP, port: 4318 }
+---
+# The Gateway (Cilium Envoy, identity "ingress") may call the LiteLLM API and admin UI.
+# Callers still need a LiteLLM key: the network path is not the authorisation.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm-from-gateway
+  namespace: ai-platform
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "4000", protocol: TCP }

@@ -1,0 +1,33 @@
+# The single entry point: https://<service>.aiops.localhost (macOS resolves *.localhost to
+# 127.0.0.1). Cilium's Envoy terminates TLS (certificate: scripts/gateway-cert.sh) in host
+# network mode on aiops-worker:8443; scripts/edge.sh publishes that port on this Mac's
+# 127.0.0.1:443 only, so nothing is reachable from the LAN.
+# Routes are accepted only from the namespaces listed below.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: aiops
+  namespace: gateway
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 8443
+      hostname: "*.aiops.localhost"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: aiops-tls
+      allowedRoutes:
+        kinds:
+          - kind: HTTPRoute
+          - kind: GRPCRoute
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [argocd, observability, temporal, kube-system, ai-platform]

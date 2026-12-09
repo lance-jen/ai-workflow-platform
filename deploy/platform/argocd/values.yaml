@@ -1,8 +1,9 @@
-# Argo CD hardening for a local cluster reached only through kubectl port-forward.
+# Argo CD hardening for a local cluster reached through the Gateway (https://argocd.aiops.localhost).
 configs:
   params:
-    server.insecure: true            # TLS terminates at port-forward; no Ingress is exposed
+    server.insecure: true            # TLS terminates at the Gateway (Cilium Envoy)
   cm:
+    url: https://argocd.aiops.localhost
     exec.enabled: false              # no web terminal into Pods
     admin.enabled: true              # local only; rotate the initial password after bootstrap
     users.anonymous.enabled: false

@@ -16,6 +16,7 @@ defaultRules:
 
 prometheus:
   prometheusSpec:
+    externalUrl: https://prometheus.aiops.localhost
     retention: 2d
     retentionSize: 4GB
     scrapeInterval: 60s
@@ -38,6 +39,7 @@ prometheus:
 
 alertmanager:
   alertmanagerSpec:
+    externalUrl: https://alertmanager.aiops.localhost
     retention: 24h
     resources:
       requests: { cpu: 10m, memory: 32Mi }
@@ -69,6 +71,8 @@ grafana:
     requests: { cpu: 20m, memory: 128Mi }
     limits: { memory: 384Mi }
   grafana.ini:
+    server:
+      root_url: https://grafana.aiops.localhost
     analytics:
       reporting_enabled: false
       check_for_updates: false

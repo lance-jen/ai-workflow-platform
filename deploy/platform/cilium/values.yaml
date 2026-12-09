@@ -54,6 +54,18 @@ hubble:
       - flow
       - "policy:sourceContext=app|workload-name|pod|reserved-identity;destinationContext=app|workload-name|pod|dns|reserved-identity;labelsContext=source_namespace,destination_namespace"
     serviceMonitor:
-      enabled: false   # flip to true once kube-prometheus-stack is installed
+      enabled: true
 prometheus:
   enabled: true
+
+# Gateway API: the single HTTPS entry point (deploy/platform/gateway). Host network mode on
+# the worker node: kind has no LoadBalancer, and scripts/edge.sh publishes the node's
+# listener port on this Mac's 127.0.0.1:443 only. Port 8443 avoids NET_BIND_SERVICE.
+gatewayAPI:
+  enabled: true
+  enableAlpn: true                     # HTTP/2 for GRPCRoute (Temporal frontend)
+  hostNetwork:
+    enabled: true
+    nodes:
+      matchLabels:
+        kubernetes.io/hostname: aiops-worker

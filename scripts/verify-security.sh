@@ -64,8 +64,12 @@ $K -n ai-platform delete pod --all --now >/dev/null 2>&1
 pod plain apps $IMG '{}' false yes | $K apply -f - >/dev/null
 pod worker apps $IMG '{"aiops/role": "temporal-worker"}' false yes | $K apply -f - >/dev/null
 pod litellm ai-platform $IMG '{"app.kubernetes.io/name": "litellm"}' false yes | $K apply -f - >/dev/null
+# observability has no egress policy, so this pod isolates the database namespace's ingress policy.
+$K -n observability delete pod outsider --now >/dev/null 2>&1
+pod outsider observability $IMG '{}' false yes | $K apply -f - >/dev/null
 $K -n apps wait --for=condition=Ready pod/plain pod/worker --timeout=120s >/dev/null
 $K -n ai-platform wait --for=condition=Ready pod/litellm --timeout=120s >/dev/null
+$K -n observability wait --for=condition=Ready pod/outsider --timeout=120s >/dev/null
 try() { $K -n "$1" exec "$2" -- curl -s -m 5 -o /dev/null -w '%{http_code}' "$3" 2>/dev/null || true; }
 reach() { local c; c=$(try "$1" "$2" "$3"); if [ -n "$c" ] && [ "$c" != 000 ]; then ok "$4 (http $c)"; else bad "$4 (blocked)"; fi; }
 block() { local c; c=$(try "$1" "$2" "$3"); if [ -z "$c" ] || [ "$c" = 000 ]; then ok "$4"; else bad "$4 (got http $c)"; fi; }
@@ -76,10 +80,22 @@ block apps worker  https://github.com                         "apps: worker cann
 block apps worker  http://host.docker.internal:11434/api/version "apps: worker cannot reach Ollama directly"
 block apps worker  http://ollama.ai-platform:11434/api/version   "apps: worker cannot reach Ollama via service"
 reach ai-platform litellm http://host.docker.internal:11434/api/version "ai-platform: litellm reaches Ollama host"
+# The path LiteLLM really uses. Needs 200, not just a reply: Ollama answers 403 to Host headers it
+# does not trust (the short name ollama.ai-platform), and the CNP must allow the queried FQDN.
+c=$(try ai-platform litellm http://ollama.ai-platform.svc.cluster.local:11434/api/version)
+if [ "$c" = 200 ]; then ok "ai-platform: litellm reaches Ollama via service FQDN (http 200)"; else bad "ai-platform: litellm via service FQDN (got ${c:-none})"; fi
 block ai-platform litellm https://github.com                  "ai-platform: litellm cannot reach internet"
 block ai-platform litellm http://1.1.1.1                      "ai-platform: litellm cannot reach raw IPs"
 
 echo "--- RBAC"
+echo "--- database isolation"
+PG=temporal-pg-rw.database.svc
+# curl telnet:// connects and returns at once on success; a dropped SYN times out (exit 28).
+if $K -n observability exec outsider -- curl -s -m 5 telnet://$PG:5432 </dev/null >/dev/null 2>&1; then
+  bad "database: pod outside temporal reached Postgres"; else ok "database: pod outside temporal cannot reach Postgres"; fi
+if $K -n temporal exec deploy/temporal-admintools -- nc -z -w 5 $PG 5432 >/dev/null 2>&1; then
+  ok "database: temporal reaches Postgres"; else bad "database: temporal cannot reach Postgres"; fi
+
 can() { $K auth can-i "$@" 2>/dev/null; }
 r=system:serviceaccount:apps:triage-reader; m=system:serviceaccount:apps:triage-remediator
 [ "$(can list pods -A --as $r)" = yes ] && ok "reader can list pods" || bad "reader cannot list pods"
@@ -102,4 +118,5 @@ if docker exec aiops-control-plane grep '"objectRef":{"resource":"secrets"' /var
 
 $K -n apps delete pod plain worker --now >/dev/null 2>&1
 $K -n ai-platform delete pod litellm --now >/dev/null 2>&1
+$K -n observability delete pod outsider --now >/dev/null 2>&1
 echo "=== $pass passed, $fail failed"

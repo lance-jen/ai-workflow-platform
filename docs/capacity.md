@@ -34,17 +34,18 @@ Before the move the chat model shared the 24 GB laptop with the 11.7 GB VM and t
 | Control plane (apiserver with audit, etcd, controller-manager, scheduler) | ~1.2-1.6 GiB measured; the apiserver alone grew from 0.8 to 1.2 GiB over two days (watch cache for Cilium/Kyverno/Argo CD CRDs) |
 | Cilium agents (2) + operator + Hubble | ~1.3 GiB measured |
 | Falco (2) + sidekick | ~0.5 GiB measured |
-| Argo CD | ~0.4 GiB measured |
+| Argo CD | ~0.7 GiB measured with 20 Applications (controller limit raised to 1 GiB after an OOMKill at 512 MiB) |
 | Kyverno (admission controller only) | ~0.15 GiB |
 | Sealed Secrets, metrics-server | ~0.1 GiB |
 | kubelet, containerd, page cache per node | ~0.8 GiB each |
 | **Platform today** | **~4.0 GiB pods, ~5.6 GiB nodes** |
-| Temporal (frontend, history, matching, worker, UI) + CloudNativePG | planned ~1.0 GiB |
-| kube-prometheus-stack (2-day retention, 60 s scrape) | planned ~1.2 GiB |
-| Loki (single binary) + OTel Collector | planned ~0.5 GiB |
-| Phoenix (traces and evals; replaces Tempo) | planned ~0.4 GiB |
+| Temporal (frontend, history, matching, worker, UI, admintools) + CloudNativePG operator + Postgres | ~0.4 GiB measured (idle) |
+| kube-prometheus-stack (2-day retention, 60 s scrape) | ~1.2 GiB measured (Prometheus 0.46, Grafana + sidecars 0.51) |
+| Loki (single binary) + Alloy (2) + OTel Collector | ~0.6 GiB measured |
+| Phoenix (traces and evals; replaces Tempo) | ~0.45 GiB measured |
 | LiteLLM | planned ~0.5 GiB |
 | Workers (2) | planned ~0.5 GiB |
+| **Measured 2026-12-10 (everything but LiteLLM and workers)** | **~7.0 GiB pods, ~8.3 GiB nodes; kube-apiserver alone 1.7 GiB** |
 | **Full build-out** | **~9.5 GiB nodes** |
 
 ## Savings already taken

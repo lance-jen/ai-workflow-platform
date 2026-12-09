@@ -44,6 +44,9 @@ resources:
 
 migrationJob:
   enabled: true
+  # PreSync hook: it runs before the chart's own ServiceAccount exists. "default" has no
+  # permissions and no token (MutatingAdmissionPolicy default-no-sa-token).
+  serviceAccountName: default
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 1Gi }

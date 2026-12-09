@@ -63,6 +63,11 @@ envVars:
   OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "true"
   LITELLM_TELEMETRY: "False"           # no usage data leaves the laptop
   LITELLM_LOCAL_MODEL_COST_MAP: "True" # egress is Ollama-only; do not fetch the cost map from GitHub
+  # Behind the HTTPS Gateway: build redirects and UI links with https://, not http://.
+  PROXY_BASE_URL: https://litellm.aiops.localhost
+  # uvicorn trusts X-Forwarded-Proto only from listed peers. Ingress to :4000 is limited to the
+  # Gateway (CNP litellm-from-gateway) and in-cluster callers, so trusting any peer is safe here.
+  FORWARDED_ALLOW_IPS: "*"
 
 proxy_config:
   # Shadow prices: Ollama is free, but budgets and cost dashboards need a price per token.

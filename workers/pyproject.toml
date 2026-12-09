@@ -11,6 +11,7 @@ dependencies = [
     "opentelemetry-sdk==1.46.1",
     "opentelemetry-exporter-otlp-proto-http==1.46.1",
     "opentelemetry-instrumentation-httpx",  # propagates traceparent to LiteLLM
+    "httpx==0.29.0",
 ]
 # LangGraph arrives with the alert-triage agent (multi-step tool use); the RAG flow is linear
 # and Temporal already orchestrates it.

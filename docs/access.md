@@ -14,7 +14,7 @@ browser / CLI on this Mac
 |---|---|---|
 | Argo CD | https://argocd.aiops.localhost | `admin`, password: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
 | Grafana | https://grafana.aiops.localhost | `kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' \| base64 -d` (user: `admin-user` key) |
-| Phoenix (LLM traces) | https://phoenix.aiops.localhost | `admin@localhost`, password: `PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD` in `observability/phoenix-secret` |
+| Phoenix (LLM traces, playground, AI assistant) | https://phoenix.aiops.localhost | `admin@localhost`, password: `PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD` in `observability/phoenix-secret`. Models: provider **OpenAI**, model name **`qwen3-8b`** (routed through LiteLLM to the Mac mini) |
 | LiteLLM (API + admin UI at `/ui`) | https://litellm.aiops.localhost | master key: `kubectl -n ai-platform get secret litellm-secrets -o jsonpath='{.data.PROXY_MASTER_KEY}' \| base64 -d` |
 | Temporal UI | https://temporal.aiops.localhost | none |
 | Temporal gRPC (CLI, SDKs) | `temporal-api.aiops.localhost:443` | none; `temporal --address temporal-api.aiops.localhost:443 --tls --tls-ca-path ~/.config/aiops-ca/ca.crt` |

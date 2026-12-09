@@ -23,6 +23,21 @@ uv run python -m rag.cli ingest ~/Claude/Learning-Certification --prefix Learnin
 uv run python -m rag.cli ask "etcd 要怎麼備份和還原？"
 ```
 
+### What gets ingested
+
+`rag/selection.py` decides, and `--dry-run` prints the decision without ingesting:
+
+1. Only files **tracked by git**. Caches, build output and anything kept out of git stay out. A folder that is not a git repository is refused.
+2. Only `*.md`, up to 400 KB.
+3. Not matched by **`.ragignore`** in the root of the folder: one glob per line; `dir/` excludes a whole directory.
+4. **No credential-like values**:
+   - The scan looks for AWS key ids, private-key blocks, GitHub, Slack and OpenAI-style tokens, Google API keys and JWTs.
+   - A hit rejects the whole file. The report names only the rule and the line, never the value.
+   - Exam examples such as `password=p@ssw0rd` are deliberately not matched.
+   - The worker runs the same scan again (`SecretDetected`, not retried), so a caller that skips the CLI cannot bypass it.
+
+After ingesting, `PruneDocumentsWorkflow` deletes stored documents under the prefix that are no longer selected: deleted files, newly ignored files, and files rejected by the scan. `--no-prune` skips this. The workflow refuses an empty keep list, so a wrong path cannot wipe the index.
+
 The CLI connects to Temporal through the Gateway (`temporal-api.aiops.localhost:443`, local CA).
 Each run shows up in the Temporal UI (https://temporal.aiops.localhost): workflow ids are
 `ingest-<path>` and `ask-<uuid>`. Re-running ingest skips files whose SHA-256 has not changed.
@@ -79,4 +94,5 @@ the CI pipeline (roadmap).
 - **Temporal Schedule** to re-ingest nightly, and delete chunks of files that were removed.
 - **Evaluation set** (question, expected file) to measure retrieval hit rate in CI, and to tune `min_score` and `top_k`.
 - **One trace per question:** start workflows with the tracing interceptor on the client too, so the activities of one question share a trace.
+- **Claim-check for large notes:** the note text travels in the workflow input, and 300 KB notes exceed Temporal's 512 KB payload warning once JSON-escaped. Store the text in the database (or an object store) and pass a reference instead.
 - **PII redaction** and Temporal payload encryption (codec), since questions and answers are stored in workflow history.

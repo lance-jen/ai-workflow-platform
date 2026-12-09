@@ -20,3 +20,5 @@ resources:
   limits: { memory: 768Mi }
 service:
   type: ClusterIP                        # chart default is NodePort; reach it with port-forward
+ingress:
+  enabled: false                         # chart default creates one; no ingress controller here

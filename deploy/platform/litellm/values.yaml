@@ -11,9 +11,13 @@ image:
   tag: "1.110.4"
   pullPolicy: IfNotPresent
 
+# The chart's own ServiceAccount is created in the main sync phase, after the PreSync
+# migration Job that needs it (and migrationJob.serviceAccountName only applies to Helm
+# hooks). Both use the namespace's "default" ServiceAccount instead: no RBAC bindings, and no
+# token (MutatingAdmissionPolicy default-no-sa-token).
 serviceAccount:
-  create: true
-  automount: false                     # no Kubernetes API access needed
+  create: false
+  name: default
 
 podSecurityContext:
   runAsNonRoot: true
@@ -44,9 +48,6 @@ resources:
 
 migrationJob:
   enabled: true
-  # PreSync hook: it runs before the chart's own ServiceAccount exists. "default" has no
-  # permissions and no token (MutatingAdmissionPolicy default-no-sa-token).
-  serviceAccountName: default
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 1Gi }

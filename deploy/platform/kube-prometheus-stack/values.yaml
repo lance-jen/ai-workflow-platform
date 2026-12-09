@@ -67,9 +67,17 @@ grafana:
     passwordKey: admin-password
   persistence:
     enabled: false                       # dashboards and data sources come from git
+  # The chart sets GOMEMLIMIT to 90 % of the limit. Grafana 13 (embedded apiserver, search
+  # indexes) sits near 300 MiB, so at 384Mi the Go GC ran non-stop: 5 cores, 30-60 s requests,
+  # failed probes, restarts. Leave headroom above the working set.
   resources:
-    requests: { cpu: 20m, memory: 128Mi }
-    limits: { memory: 384Mi }
+    requests: { cpu: 50m, memory: 384Mi }
+    limits: { memory: 1Gi }
+  readinessProbe:
+    httpGet: { path: /api/health, port: 3000 }
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
   grafana.ini:
     server:
       root_url: https://grafana.aiops.localhost

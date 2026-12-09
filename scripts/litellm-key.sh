@@ -33,7 +33,7 @@ done
 
 curl -sf --cacert "$ca" -H "Authorization: Bearer $master" -H 'Content-Type: application/json' \
     "$url/key/generate" -d "$body" \
-  | jq -r .key \
+  | jq -j .key \
   | kubectl create secret generic "$alias-litellm" --namespace "$ns" \
       --from-file=LITELLM_API_KEY=/dev/stdin --dry-run=client -o yaml \
   | kubeseal --context kind-aiops --controller-namespace kube-system \

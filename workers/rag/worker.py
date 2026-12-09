@@ -64,7 +64,7 @@ async def main() -> None:
     )
     llm = openai.AsyncOpenAI(
         base_url=os.environ.get("LITELLM_BASE_URL", "http://litellm.ai-platform.svc:4000"),
-        api_key=os.environ["LITELLM_API_KEY"],
+        api_key=os.environ["LITELLM_API_KEY"].strip(),
         http_client=httpx.AsyncClient(timeout=httpx.Timeout(180, connect=10)),
         max_retries=0,  # Temporal owns retries
     )

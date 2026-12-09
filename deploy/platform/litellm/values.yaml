@@ -65,22 +65,39 @@ envVars:
   LITELLM_LOCAL_MODEL_COST_MAP: "True" # egress is Ollama-only; do not fetch the cost map from GitHub
 
 proxy_config:
+  # Shadow prices: Ollama is free, but budgets and cost dashboards need a price per token.
+  # PLACEHOLDER $0.20 / $0.80 per 1M tokens until replaced with verified Amazon Bedrock rates
+  # for a comparable model (docs/roadmap.md, "shadow cost").
   model_list:
-    - model_name: qwen3-8b
+    - model_name: qwen3-8b               # default: no thinking, fast answers
       litellm_params:
         model: ollama_chat/qwen3:8b
         # Full name on purpose: Ollama returns 403 for the short name (Host-header check).
         api_base: http://ollama.ai-platform.svc.cluster.local:11434
         num_ctx: 8192
+        think: false
         timeout: 120
       model_info:
         mode: chat
+        input_cost_per_token: 0.0000002
+        output_cost_per_token: 0.0000008
+    - model_name: qwen3-8b-thinking      # reasoning traces; slower, more tokens
+      litellm_params:
+        model: ollama_chat/qwen3:8b
+        api_base: http://ollama.ai-platform.svc.cluster.local:11434
+        num_ctx: 8192
+        timeout: 300
+      model_info:
+        mode: chat
+        input_cost_per_token: 0.0000002
+        output_cost_per_token: 0.0000008
     - model_name: bge-m3
       litellm_params:
         model: ollama/bge-m3
         api_base: http://ollama.ai-platform.svc.cluster.local:11434
       model_info:
         mode: embedding
+        input_cost_per_token: 0.00000002
   litellm_settings:
     callbacks: ["otel"]
     drop_params: true

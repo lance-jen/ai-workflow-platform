@@ -1,0 +1,69 @@
+# OpenTelemetry Collector: the single OTLP endpoint for workers and LiteLLM.
+#   traces  -> Phoenix (LLM traces, evals)
+#   metrics -> Prometheus exporter, scraped through the ServiceMonitor (gen_ai.* metrics)
+#   logs    -> Loki (OTLP endpoint)
+fullnameOverride: otel-collector
+mode: deployment
+replicaCount: 1
+image:
+  repository: otel/opentelemetry-collector-contrib
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
+extraEnvs:
+  - name: PHOENIX_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: phoenix-secret
+        key: PHOENIX_ADMIN_SECRET
+ports:
+  prom-exporter:
+    enabled: true
+    containerPort: 8889
+    servicePort: 8889
+    protocol: TCP
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+serviceMonitor:
+  enabled: true
+  metricsEndpoints:
+    - port: prom-exporter
+      interval: 60s
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    batch: {}
+  exporters:
+    otlphttp/phoenix:
+      endpoint: http://phoenix-svc.observability.svc:6006
+      headers:
+        authorization: "Bearer ${env:PHOENIX_API_KEY}"
+    otlphttp/loki:
+      endpoint: http://loki.observability.svc:3100/otlp
+    prometheus:
+      endpoint: "${env:MY_POD_IP}:8889"
+      resource_to_telemetry_conversion:
+        enabled: true
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlphttp/phoenix]
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [prometheus]
+      logs:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlphttp/loki]

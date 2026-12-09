@@ -1,0 +1,80 @@
+# Temporal server on the CloudNativePG cluster database/temporal-pg.
+# mTLS between workers and the frontend is the next step (docs/security.md).
+server:
+  replicaCount: 1
+  config:
+    logLevel: "info"
+    persistence:
+      # Fixed for the life of the cluster. 4 is plenty on a laptop; the default 512 costs memory.
+      numHistoryShards: 4
+      defaultStore: default
+      visibilityStore: visibility
+      datastores:
+        default:
+          sql:
+            createDatabase: false       # CloudNativePG creates both databases
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            databaseName: temporal
+            connectAddr: "temporal-pg-rw.database.svc:5432"
+            connectProtocol: tcp
+            user: temporal
+            existingSecret: temporal-db-credentials
+            secretKey: password
+            maxConns: 10
+            maxIdleConns: 10
+            maxConnLifetime: "1h"
+        visibility:
+          sql:
+            createDatabase: false
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            databaseName: temporal_visibility
+            connectAddr: "temporal-pg-rw.database.svc:5432"
+            connectProtocol: tcp
+            user: temporal
+            existingSecret: temporal-db-credentials
+            secretKey: password
+            maxConns: 10
+            maxIdleConns: 10
+            maxConnLifetime: "1h"
+    namespaces:
+      create: true
+      namespace:
+        - name: default
+          retention: 3d
+  metrics:
+    serviceMonitor:
+      enabled: true
+  frontend:
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+  history:
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 384Mi }
+  matching:
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+  worker:
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+      limits: { memory: 192Mi }
+web:
+  enabled: true
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+admintools:
+  enabled: true
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+schema:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }

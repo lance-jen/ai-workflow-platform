@@ -1,0 +1,38 @@
+# Postgres for Temporal (persistence + visibility), managed by CloudNativePG.
+# Credentials come from the SealedSecret database/temporal-db-credentials (scripts/seal-secrets.sh).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: temporal-pg
+  namespace: database
+spec:
+  instances: 1                       # laptop: no replica; the operator still handles failover of the pod
+  storage:
+    size: 2Gi
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  postgresql:
+    parameters:
+      max_connections: "100"
+      shared_buffers: "64MB"
+  bootstrap:
+    initdb:
+      database: temporal
+      owner: temporal
+      secret:
+        name: temporal-db-credentials
+      postInitSQL:
+        - CREATE DATABASE temporal_visibility OWNER temporal
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: temporal-pg
+  namespace: database
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: temporal-pg
+  podMetricsEndpoints:
+    - port: metrics

@@ -1,0 +1,20 @@
+# Arize Phoenix: LLM traces and evaluations. SQLite on a PVC (strategy 1 in the chart docs);
+# the chart's bundled Postgres ships with password "postgres", so it stays off.
+postgresql:
+  enabled: false
+persistence:
+  enabled: true
+  size: 2Gi
+database:
+  defaultRetentionPolicyDays: 7
+auth:
+  enableAuth: true
+  createSecret: false
+  name: phoenix-secret                   # SealedSecret, see scripts/seal-secrets.sh
+  useSecureCookies: false                # reached only through kubectl port-forward
+server:
+  telemetryEnabled: false                # no usage data leaves the laptop
+  enablePrometheus: true
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { memory: 768Mi }

@@ -34,7 +34,8 @@ helm upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" \
   --values deploy/platform/argocd/values.yaml \
   --wait
 
-kubectl apply -f deploy/root/projects.yaml
+# AppProjects must exist before the root app; afterwards the root app manages them.
+kubectl apply -f deploy/root/apps/projects.yaml
 
 if grep -q 'repoURL: REPO_URL' deploy/root/root-app.yaml; then
   echo "Repo URL not set yet: skipping the root app-of-apps (run ./scripts/set-repo-url.sh first)."

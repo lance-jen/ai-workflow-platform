@@ -97,11 +97,26 @@ if $K -n observability exec outsider -- curl -s -m 5 telnet://$PG:5432 </dev/nul
   bad "database: pod outside temporal reached Postgres"; else ok "database: pod outside temporal cannot reach Postgres"; fi
 if $K -n temporal exec deploy/temporal-admintools -- nc -z -w 5 $PG 5432 >/dev/null 2>&1; then
   ok "database: temporal reaches Postgres"; else bad "database: temporal cannot reach Postgres"; fi
+# Only the RAG worker may reach Postgres from apps; a generic Temporal worker may not.
+if $K -n apps exec worker -- curl -s -m 5 telnet://$PG:5432 </dev/null >/dev/null 2>&1; then
+  bad "database: generic worker in apps reached Postgres"; else ok "database: generic worker in apps cannot reach Postgres"; fi
+if $K -n apps get deploy rag-worker >/dev/null 2>&1; then
+  if $K -n apps exec deploy/rag-worker -- python -c "import socket; socket.create_connection(('$PG', 5432), 5)" >/dev/null 2>&1; then
+    ok "database: rag-worker reaches Postgres"; else bad "database: rag-worker cannot reach Postgres"; fi
+  if $K -n apps exec deploy/rag-worker -- python -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)" >/dev/null 2>&1; then
+    bad "apps: rag-worker reached the internet"; else ok "apps: rag-worker cannot reach the internet"; fi
+fi
 # Role isolation inside the shared instance: litellm may not read Temporal's tables.
 lpw=$($K -n database get secret litellm-db-credentials -o jsonpath='{.data.password}' | base64 -d)
 out=$($K -n database exec temporal-pg-1 -c postgres -- env PGPASSWORD="$lpw" psql -h 127.0.0.1 -U litellm -d temporal -tAc 'select count(*) from executions' 2>&1 || true)
 unset lpw
 if echo "$out" | grep -qiE "permission denied|not permitted|no pg_hba|does not exist"; then ok "database: litellm role cannot read Temporal tables"; else bad "database: litellm role read Temporal tables ($out)"; fi
+rpw=$($K -n database get secret rag-db-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d)
+if [ -n "$rpw" ]; then
+  out=$($K -n database exec temporal-pg-1 -c postgres -- env PGPASSWORD="$rpw" psql -h 127.0.0.1 -U rag -d litellm -tAc 'select count(*) from "LiteLLM_VerificationToken"' 2>&1 || true)
+  if echo "$out" | grep -qiE "permission denied|not permitted|no pg_hba|does not exist"; then ok "database: rag role cannot read LiteLLM keys"; else bad "database: rag role read LiteLLM keys ($out)"; fi
+fi
+unset rpw
 
 echo "--- gateway (https://*.aiops.localhost, scripts/edge.sh)"
 CA="$HOME/.config/aiops-ca/ca.crt"

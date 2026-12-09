@@ -29,10 +29,10 @@ GitHub repo (source of truth)
 kind cluster "aiops" --(ExternalName Service "ollama")--> Ollama on macOS host
 ```
 
-## Planned workloads
+## Workloads
 
-1. **Study-notes RAG assistant**: Temporal Schedule re-ingests Markdown notes, LangGraph answers with citations, evaluation runs in CI.
-2. **Kubernetes alert-triage agent**: Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
+1. **Study-notes RAG assistant** (running, [docs/rag.md](docs/rag.md)): Temporal workflows ingest Markdown notes into pgvector and answer with citations; questions the notes do not cover are refused without calling the LLM. Next: nightly Temporal Schedule and an evaluation set in CI.
+2. **Kubernetes alert-triage agent** (planned): Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
 
 ## Prerequisites
 

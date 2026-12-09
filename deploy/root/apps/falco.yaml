@@ -15,7 +15,7 @@ spec:
         releaseName: falco
         valueFiles:
           - $values/deploy/platform/falco/values.yaml
-    - repoURL: REPO_URL
+    - repoURL: https://github.com/lance-jen/ai-workflow-platform.git
       targetRevision: main
       ref: values
   destination:

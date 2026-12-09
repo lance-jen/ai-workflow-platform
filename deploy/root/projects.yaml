@@ -1,5 +1,5 @@
 # Argo CD AppProjects separate what platform components and our own workloads may change.
-# REPO_URL is replaced by scripts/set-repo-url.sh.
+# https://github.com/lance-jen/ai-workflow-platform.git is replaced by scripts/set-repo-url.sh.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -8,7 +8,7 @@ metadata:
 spec:
   description: Cluster services (CNI, security, Temporal, observability, LiteLLM)
   sourceRepos:
-    - REPO_URL
+    - https://github.com/lance-jen/ai-workflow-platform.git
     - https://helm.cilium.io
     - https://kyverno.github.io/kyverno
     - https://falcosecurity.github.io/charts
@@ -27,7 +27,7 @@ metadata:
 spec:
   description: Our Temporal workers and APIs
   sourceRepos:
-    - REPO_URL
+    - https://github.com/lance-jen/ai-workflow-platform.git
   destinations:
     - {server: 'https://kubernetes.default.svc', namespace: apps}
   # Workloads may not create cluster-scoped objects (ClusterRoles, webhooks, CRDs, Namespaces)

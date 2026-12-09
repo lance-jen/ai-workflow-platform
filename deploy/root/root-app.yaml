@@ -1,5 +1,5 @@
 # App-of-apps: Argo CD watches deploy/platform and deploy/apps through the Applications
-# defined under deploy/root/apps/. REPO_URL is substituted by scripts/bootstrap.sh.
+# defined under deploy/root/apps/. https://github.com/lance-jen/ai-workflow-platform.git is substituted by scripts/bootstrap.sh.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -8,7 +8,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: REPO_URL
+    repoURL: https://github.com/lance-jen/ai-workflow-platform.git
     targetRevision: main
     path: deploy/root/apps
   destination:

@@ -18,7 +18,7 @@ spec:
         parameters:
           - name: k8sServiceHost
             value: aiops-control-plane
-    - repoURL: REPO_URL
+    - repoURL: https://github.com/lance-jen/ai-workflow-platform.git
       targetRevision: main
       ref: values
   destination:

@@ -15,7 +15,7 @@ spec:
         releaseName: metrics-server
         valueFiles:
           - $values/deploy/platform/metrics-server/values.yaml
-    - repoURL: REPO_URL
+    - repoURL: https://github.com/lance-jen/ai-workflow-platform.git
       targetRevision: main
       ref: values
   destination:

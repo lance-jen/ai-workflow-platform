@@ -8,7 +8,7 @@ metadata:
 spec:
   project: platform
   source:
-    repoURL: REPO_URL
+    repoURL: https://github.com/lance-jen/ai-workflow-platform.git
     targetRevision: main
     path: deploy/platform/admission-policies
   destination:

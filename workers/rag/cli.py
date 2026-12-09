@@ -114,7 +114,7 @@ def main() -> None:
     a = sub.add_parser("ask")
     a.add_argument("question")
     a.add_argument("--top-k", type=int, default=6)
-    a.add_argument("--min-score", type=float, default=0.5)
+    a.add_argument("--min-score", type=float, default=0.55)
     args = ap.parse_args()
     if args.cmd == "ingest":
         asyncio.run(ingest(args.root.expanduser(), args.prefix, args.concurrency, args.dry_run, args.prune))

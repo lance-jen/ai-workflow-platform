@@ -24,8 +24,9 @@ class AskInput:
     question: str
     top_k: int = 6
     # Below this cosine similarity the notes do not cover the question: answer "not found"
-    # without calling the LLM instead of letting it guess (calibrated in docs/rag.md).
-    min_score: float = 0.5
+    # without calling the LLM instead of letting it guess. Measured: on-topic 0.66-0.79,
+    # off-topic about 0.50 (docs/rag.md).
+    min_score: float = 0.55
 
 
 @dataclass

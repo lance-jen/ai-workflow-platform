@@ -57,6 +57,10 @@ _empty = _meter.create_counter(
     "rag.retrieval.below_threshold", description="Questions whose best chunk was below min_score"
 )
 _ingested = _meter.create_counter("rag.ingest.chunks", description="Chunks embedded and stored")
+# Export counters from start-up at 0: Prometheus increase() misses the first event of a series
+# that appears mid-range, so the first refusal would never show on the dashboard.
+_empty.add(0)
+_ingested.add(0)
 
 
 def _non_retryable(err: openai.APIStatusError) -> bool:

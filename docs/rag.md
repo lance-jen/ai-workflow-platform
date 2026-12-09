@@ -48,7 +48,7 @@ Each run shows up in the Temporal UI (https://temporal.aiops.localhost): workflo
 |---|---|
 | Temporal workflows, all I/O in activities | Retries, timeouts and history for every LLM and DB call; a crashed worker resumes instead of re-running everything |
 | One workflow per document, id derived from the path | Temporal deduplicates concurrent ingests of the same file; one bad file fails alone |
-| Refuse below `min_score` (0.5) without calling the LLM | Cheapest and most reliable hallucination guard. Measured: on-topic questions score 0.71-0.79, an off-topic one stayed below 0.5 |
+| Refuse below `min_score` (0.55) without calling the LLM | Cheapest and most reliable hallucination guard. Measured: on-topic questions 0.66-0.79; off-topic ones (weather, films) about 0.50. At 0.5 a weather question slipped through and only the prompt rule stopped it |
 | Budget and model-scope rejections are non-retryable (`LLMRequestRejected`) | Retrying a 4xx from LiteLLM only burns time; transient 5xx and timeouts still retry |
 | Prompt treats `<context>` as data | Notes are untrusted input to the model (OWASP LLM01 indirect prompt injection) |
 | No LangGraph here | The flow is linear and Temporal already orchestrates it; LangGraph comes with the multi-step triage agent |
@@ -71,6 +71,9 @@ Each run shows up in the Temporal UI (https://temporal.aiops.localhost): workflo
   - The key was revoked (it now gets 401) and re-issued. The script now writes keys without a newline, and the worker strips the key as well.
 
 ## Observability
+
+Grafana dashboard **RAG assistant** (https://grafana.aiops.localhost/d/aiops-rag): questions, refusal rate, best-score distribution, p95 answer time, activity latency, worker saturation, tokens, shadow cost, ingest. Source: `deploy/platform/dashboards/rag.json` (dashboards as code; the UI copy is read-only).
+
 
 | Signal | Where |
 |---|---|

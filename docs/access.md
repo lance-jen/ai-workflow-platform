@@ -14,7 +14,7 @@ browser / CLI on this Mac
 |---|---|---|
 | Argo CD | https://argocd.aiops.localhost | `admin`, password: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
 | Grafana | https://grafana.aiops.localhost | `kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' \| base64 -d` (user: `admin-user` key) |
-| Phoenix (LLM traces, playground, AI assistant) | https://phoenix.aiops.localhost | `admin@localhost`, password: `PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD` in `observability/phoenix-secret`. Models: provider **OpenAI**, model name **`qwen3-8b`** (routed through LiteLLM to the Mac mini) |
+| Phoenix (LLM traces, playground, AI assistant) | https://phoenix.aiops.localhost | `admin@localhost`, password: `PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD` in `observability/phoenix-secret`. Models: in the assistant (Chat and Background) and playground pick provider **Mac mini (LiteLLM)**, model **`qwen3-8b`**. It is a Phoenix custom provider created by `scripts/phoenix-provider.sh` (stored in Phoenix's database: re-run after reinstalling Phoenix). The built-in "OpenAI" entry defaults to `gpt-5.6-luna`, which LiteLLM rejects (403) |
 | LiteLLM (API + admin UI at `/ui`) | https://litellm.aiops.localhost | master key: `kubectl -n ai-platform get secret litellm-secrets -o jsonpath='{.data.PROXY_MASTER_KEY}' \| base64 -d` |
 | Temporal UI | https://temporal.aiops.localhost | none |
 | Temporal gRPC (CLI, SDKs) | `temporal-api.aiops.localhost:443` | none; `temporal --address temporal-api.aiops.localhost:443 --tls --tls-ca-path ~/.config/aiops-ca/ca.crt` |

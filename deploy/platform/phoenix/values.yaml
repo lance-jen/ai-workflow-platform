@@ -20,7 +20,9 @@ resources:
   limits: { memory: 1Gi }                # OOMKilled at 768Mi (UI queries + agent assistant)
 # Playground and the agent assistant (Chat and Background models) call qwen3-8b on the Mac mini
 # through LiteLLM with Phoenix's own virtual key (scripts/litellm-key.sh phoenix ...: qwen3-8b
-# only, $2/30d, 60 rpm). In the UI pick provider "OpenAI" and type the model name "qwen3-8b".
+# only, $2/30d, 60 rpm). In the UI pick the custom provider "Mac mini (LiteLLM)" and model
+# "qwen3-8b"; scripts/phoenix-provider.sh creates it (Chat Completions API). The env below also
+# lets the built-in OpenAI entry reach LiteLLM, but that entry defaults to gpt-5.6-luna (403).
 additionalEnv:
   - name: OPENAI_BASE_URL
     value: http://litellm.ai-platform.svc:4000/v1

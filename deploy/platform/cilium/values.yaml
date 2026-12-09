@@ -20,14 +20,32 @@ bpf:
 encryption:
   enabled: true
   type: wireguard
+# The agent gets requests but no memory limit: an OOM-killed agent takes the node's networking
+# down. Measured ~450Mi per agent on 2026-12-09.
+resources:
+  requests: { cpu: 100m, memory: 384Mi }
 operator:
   replicas: 1
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 384Mi }        # measured 171Mi
 hubble:
   enabled: true
   relay:
     enabled: true
+    resources:
+      requests: { cpu: 10m, memory: 48Mi }
+      limits: { memory: 192Mi }      # measured 91Mi
   ui:
     enabled: true
+    frontend:
+      resources:
+        requests: { cpu: 5m, memory: 16Mi }
+        limits: { memory: 64Mi }
+    backend:
+      resources:
+        requests: { cpu: 10m, memory: 48Mi }
+        limits: { memory: 192Mi }
   metrics:
     enabled:
       - dns

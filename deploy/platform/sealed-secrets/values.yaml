@@ -1,2 +1,5 @@
 # kubeseal looks for this name by default
 fullnameOverride: sealed-secrets-controller
+resources:
+  requests: { cpu: 10m, memory: 48Mi }
+  limits: { memory: 192Mi }          # measured 79Mi

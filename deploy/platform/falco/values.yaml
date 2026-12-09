@@ -3,12 +3,25 @@
 driver:
   kind: modern_ebpf
 tty: true
+falcoctl:
+  artifact:
+    install:
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
+    follow:
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
 resources:
   requests: { cpu: 50m, memory: 256Mi }
   limits: { memory: 512Mi }
 falcosidekick:
   enabled: true
   replicaCount: 1
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }        # measured 108Mi
   webui:
     enabled: false
   # Week 4-5: forward alerts to the triage agent's webhook so security events start

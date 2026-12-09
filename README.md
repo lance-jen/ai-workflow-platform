@@ -5,10 +5,10 @@ A local, GitOps-managed platform for durable AI workflows, built entirely on a l
 - **Temporal** for durable execution: retries, timeouts, human-in-the-loop approval, full history
 - **Kubernetes (kind) + Argo CD** for GitOps delivery
 - **Ollama** (native on macOS, Metal GPU) behind a **LiteLLM** gateway, so swapping in Amazon Bedrock is a config change
-- **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Tempo and Phoenix for AI observability
+- **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Loki and Phoenix for AI observability, sized to a 24 GB laptop ([docs/capacity.md](docs/capacity.md))
 - **Defense in depth**: audit logging, Cilium network policy and WireGuard, Pod Security Admission, ValidatingAdmissionPolicy, Falco, Sealed Secrets, least-privilege agent RBAC, OWASP LLM Top 10 mitigations. See [docs/security.md](docs/security.md)
 
-> Status: prerequisites and skeleton only. See [docs/roadmap.md](docs/roadmap.md).
+> Status: cluster baseline (Cilium, Argo CD, security controls) runs and is verified; workloads are next. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Architecture
 
@@ -22,7 +22,7 @@ GitHub repo (source of truth)
        wave 0  ValidatingAdmissionPolicies, Kyverno, Sealed Secrets, CloudNativePG
        wave 1  Falco
        wave 1  Temporal Server (Postgres persistence)
-       wave 2  kube-prometheus-stack, Tempo, Loki, OTel Collector, Phoenix
+       wave 2  metrics-server, kube-prometheus-stack, Loki, OTel Collector, Phoenix (traces)
        wave 3  LiteLLM proxy
        wave 4  Temporal workers (RAG ingestion, alert-triage agent), API
 

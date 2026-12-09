@@ -5,7 +5,7 @@ Start: 2026-12-12 (after the CKS exam). Full time.
 | Week | Goal | Done when |
 |---|---|---|
 | 0 (now) | Prerequisites | `scripts/check-prereqs.sh` passes; skeleton in git |
-| 1 | Platform | kind `aiops` + Argo CD app-of-apps; security baseline, Falco, Kyverno, Sealed Secrets synced; `check-cluster-dns.sh` passes; CloudNativePG, Temporal (mTLS), kube-prometheus-stack, Tempo, Loki (audit log + Falco events), OTel Collector, Phoenix, LiteLLM (virtual keys, budgets) all synced |
+| 1 | Platform | kind `aiops` + Argo CD app-of-apps; security baseline, Falco, Kyverno, Sealed Secrets synced; `check-cluster-dns.sh` passes; CloudNativePG, Temporal (mTLS), kube-prometheus-stack, Loki (audit log + Falco events), OTel Collector, Phoenix, LiteLLM (virtual keys, budgets) all synced |
 | 2-3 | RAG assistant | Temporal Schedule ingests notes; LangGraph answers with citations; PII redaction; Temporal payload encryption; OTel GenAI metrics; CI with eval gate, Trivy, SBOM, cosign; Kyverno verifies signatures |
 | 4-5 | Alert-triage agent | Alertmanager -> Temporal workflow -> read-only tools -> human approval -> remediation; Worker Versioning rollout demo |
 | 6 | Showcase | Grafana "AI Ops Overview" dashboard, alert loop demo video, README, ADRs, resume bullets |

@@ -21,6 +21,14 @@ else
   printf "LOW     docker memory %s GB (want >= 10)\n" "$mem_gb"; fail=1
 fi
 
+# Unified memory is shared by Ollama (GPU), Docker Desktop and macOS: see docs/capacity.md.
+free_pct=$(memory_pressure 2>/dev/null | awk -F': ' '/free percentage/ {gsub("%","",$2); print $2}')
+if [ -n "$free_pct" ] && [ "$free_pct" -ge 20 ]; then
+  printf "ok      macOS memory %s%% free\n" "$free_pct"
+else
+  printf "LOW     macOS memory %s%% free (want >= 20; see docs/capacity.md)\n" "${free_pct:-?}"; fail=1
+fi
+
 if curl -sf http://localhost:11434/api/version >/dev/null; then
   printf "ok      ollama server on host\n"
 else

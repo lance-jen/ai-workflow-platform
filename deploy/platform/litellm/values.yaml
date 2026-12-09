@@ -48,9 +48,9 @@ resources:
 
 migrationJob:
   enabled: true
-  resources:
-    requests: { cpu: 50m, memory: 256Mi }
-    limits: { memory: 1Gi }
+  resources:                           # Prisma schema push peaks above 1Gi (OOMKilled at 1Gi)
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 2Gi }
 
 logLevel: INFO
 envVars:

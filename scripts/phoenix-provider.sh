@@ -34,7 +34,7 @@ body=$(jq -n --arg n "$name" --arg key "$key" '{
   query: "mutation($i: CreateGenerativeModelCustomProviderMutationInput!) { createGenerativeModelCustomProvider(input: $i) { provider { id name } } }",
   variables: {i: {
     name: $n,
-    description: "qwen3-8b on the Mac mini via LiteLLM (key: phoenix, $2/30d, 60 rpm)",
+    description: "qwen3-8b and qwen3-8b-thinking on the Mac mini via LiteLLM (key: phoenix, $2/30d, 60 rpm)",
     provider: "openai",
     clientConfig: {openai: {
       openaiAuthenticationMethod: {apiKey: $key},

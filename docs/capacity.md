@@ -1,22 +1,31 @@
-# Memory budget (24 GB Apple Silicon)
+# Memory budget (24 GB laptop + 16 GB inference node)
 
-Unified memory: the Metal GPU, macOS and the Docker Desktop VM all draw from the same 24 GB.
-Measured on 2026-12-09 with `ollama ps`, `kubectl top` (metrics-server) and `memory_pressure`.
+Ollama runs on a separate Mac mini, so the laptop's 24 GB only holds macOS and the Docker Desktop VM.
+Measured on 2026-12-09 and 2026-12-10 with `ollama ps`, `kubectl top` (metrics-server) and `memory_pressure`.
 
-## Host
+## Host (this Mac)
 
-| Consumer | Measured | Notes |
+| Consumer | Memory | Notes |
 |---|---|---|
-| `qwen3:8b`, context 4096 | 4.8 GB | flash attention + `q8_0` KV cache (set by the Homebrew service) |
-| `qwen3:8b`, context 8192 | 5.6 GB | RAG answers; set per request through LiteLLM, not globally |
-| `qwen3:8b`, context 16384 | 6.3 GB | avoid |
-| `bge-m3` | 0.7 GB | embeddings |
-| Docker Desktop VM | up to 11.7 GB | do not raise it: it would starve Ollama |
+| Docker Desktop VM | up to 11.7 GB | can now be raised: Ollama no longer shares this machine |
 | macOS, Claude, browser | ~5-6 GB | |
+| SSH tunnel to the inference node | ~10 MB | `scripts/ollama-tunnel.sh` |
 
-**Budget at full build-out:** 11.7 + 6.3 (8k chat + embeddings) + 5.5 = 23.5 GB. That is the ceiling, so every in-cluster component has a memory limit and the plan below stays inside ~9.5 GB of the VM.
+Measured on 2026-12-10 after the move: 52 % free (`memory_pressure`), no local Ollama.
 
-Fallback if `memory_pressure` stays under 20 % free: switch chat to `qwen3:4b` (~2.6 GB), or let `OLLAMA_KEEP_ALIVE` (default 5 min) unload models while the cluster is busy.
+## Inference node (Mac mini M4, 16 GB)
+
+Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 127.0.0.1 only.
+
+| Model | Memory | Notes |
+|---|---|---|
+| `qwen3:8b`, context 4096 | 4.8 GB | |
+| `qwen3:8b`, context 8192 | 5.2 GB | 100 % GPU; ~20 tok/s on the node, ~34 tok/s warm through the tunnel |
+| `qwen3:8b`, context 16384 | 6.3 GB | fits now |
+| `bge-m3` | 0.7 GB | embeddings, 1024 dimensions |
+
+Both models loaded leave the node ~45 % free, so `qwen3:14b` (~9-10 GB) is an option.
+Before the move the chat model shared the 24 GB laptop with the 11.7 GB VM and the budget was 23.5 GB.
 
 ## Cluster (inside the 11.7 GB VM)
 
@@ -49,5 +58,5 @@ Fallback if `memory_pressure` stays under 20 % free: switch chat to `qwen3:4b` (
 ```bash
 ./scripts/check-prereqs.sh            # includes macOS memory pressure
 kubectl --context kind-aiops top pods -A --sort-by=memory
-ollama ps
+ssh <inference-node> ollama ps   # or: scripts/ollama-tunnel.sh status
 ```

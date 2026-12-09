@@ -1,5 +1,8 @@
-# Ollama runs natively on macOS to use the Metal GPU.
-# In-cluster clients call http://ollama.ai-platform:11434 and never need to know where it lives;
+# Ollama runs natively on macOS to use the Metal GPU, on a separate inference node (a Mac mini)
+# reached through an SSH tunnel on the host (scripts/ollama-tunnel.sh).
+# In-cluster clients call http://ollama.ai-platform.svc.cluster.local:11434 and never need to know
+# where it lives. Use the full name: Ollama's DNS-rebinding check only accepts Host headers such as
+# localhost, *.local and *.internal, so the short name ollama.ai-platform gets HTTP 403.
 # moving to vLLM in-cluster or to Bedrock later only changes the LiteLLM config.
 # Egress to it is allowed only for LiteLLM (see security-baseline/netpol-ai-platform.yaml).
 apiVersion: v1

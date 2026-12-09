@@ -1,5 +1,5 @@
 # Argo CD AppProjects separate what platform components and our own workloads may change.
-# https://github.com/lance-jen/ai-workflow-platform.git is replaced by scripts/set-repo-url.sh.
+# The repo URL is set once by scripts/set-repo-url.sh.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:

@@ -107,6 +107,24 @@ spec:
 ---
 # Temporal frontend gRPC for the CLI and SDKs on this Mac:
 #   temporal --address temporal-api.aiops.localhost:443 --tls --tls-ca-path ~/.config/aiops-ca/ca.crt
+# The chart marks the gRPC port appProtocol "tcp", so Envoy would speak HTTP/1.1 to it; this
+# Service selects the same Pods and tells Envoy to use HTTP/2 cleartext.
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-frontend-grpc
+  namespace: temporal
+spec:
+  selector:
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/instance: temporal
+    app.kubernetes.io/name: temporal
+  ports:
+    - name: grpc
+      port: 7233
+      targetPort: 7233
+      appProtocol: kubernetes.io/h2c
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: GRPCRoute
 metadata:
@@ -118,4 +136,4 @@ spec:
   hostnames: ["temporal-api.aiops.localhost"]
   rules:
     - backendRefs:
-        - { name: temporal-frontend, port: 7233 }
+        - { name: temporal-frontend-grpc, port: 7233 }

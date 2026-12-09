@@ -4,3 +4,4 @@ __pycache__/
 .env
 *.local.yaml
 kubeconfig*
+.DS_Store

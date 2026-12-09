@@ -57,3 +57,25 @@ spec:
       toPorts:
         - ports:
             - { port: "6443", protocol: TCP }
+---
+# The RAG worker also needs its pgvector database; other workers do not.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rag-worker-db-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rag-worker
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: database
+          podSelector:
+            matchLabels:
+              cnpg.io/podRole: instance
+      ports:
+        - { protocol: TCP, port: 5432 }

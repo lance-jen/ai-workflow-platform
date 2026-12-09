@@ -1,0 +1,76 @@
+"""Workflow logic against Temporal's time-skipping test server, with stub activities."""
+
+import uuid
+
+import pytest
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+from temporalio.client import WorkflowFailureError
+from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Worker
+
+from rag.models import AskInput, Generation, Hit, IngestInput, IngestResult, Retrieval
+from rag.workflows import NOT_FOUND, AskWorkflow, IngestDocumentWorkflow
+
+calls: list[str] = []
+
+
+def stubs(top_score: float, reject: bool = False):
+    @activity.defn(name="retrieve")
+    async def retrieve(question: str, top_k: int, min_score: float) -> Retrieval:
+        calls.append("retrieve")
+        return Retrieval(hits=[
+            Hit("a.md", "A", "alpha", top_score),
+            Hit("b.md", "B", "beta", top_score - 0.45),
+        ])
+
+    @activity.defn(name="generate")
+    async def generate(question: str, hits: list[Hit]) -> Generation:
+        calls.append("generate")
+        if reject:
+            raise ApplicationError("budget exceeded", type="LLMRequestRejected", non_retryable=True)
+        return Generation(f"answer from {len(hits)} [1]", "qwen3-8b", 10, 5)
+
+    @activity.defn(name="ingest_document")
+    async def ingest_document(inp: IngestInput) -> IngestResult:
+        return IngestResult(inp.path, 3, False)
+
+    return [retrieve, generate, ingest_document]
+
+
+@pytest.fixture
+async def env():
+    async with await WorkflowEnvironment.start_time_skipping() as e:
+        yield e
+
+
+async def run(env, inp, acts):
+    calls.clear()
+    async with Worker(env.client, task_queue="t", workflows=[AskWorkflow, IngestDocumentWorkflow], activities=acts):
+        return await env.client.execute_workflow(AskWorkflow.run, inp, id=str(uuid.uuid4()), task_queue="t")
+
+
+async def test_low_score_skips_llm(env):
+    r = await run(env, AskInput("q", min_score=0.9), stubs(0.6))
+    assert r.answer == NOT_FOUND and not r.grounded
+    assert calls == ["retrieve"]
+
+
+async def test_only_hits_above_threshold_are_cited(env):
+    r = await run(env, AskInput("q", min_score=0.5), stubs(0.85))
+    assert r.grounded and r.answer == "answer from 1 [1]"
+    assert [s.path for s in r.sources] == ["a.md"]
+    assert calls == ["retrieve", "generate"]
+
+
+async def test_budget_rejection_is_not_retried(env):
+    with pytest.raises(WorkflowFailureError):
+        await run(env, AskInput("q"), stubs(0.85, reject=True))
+    assert calls == ["retrieve", "generate"]  # exactly one generate attempt
+
+
+async def test_ingest(env):
+    async with Worker(env.client, task_queue="t", workflows=[IngestDocumentWorkflow], activities=stubs(0.9)):
+        r = await env.client.execute_workflow(
+            IngestDocumentWorkflow.run, IngestInput("x.md", "c", "h"), id="i", task_queue="t")
+    assert r.chunks == 3

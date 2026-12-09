@@ -1,5 +1,6 @@
 # One Postgres instance (laptop memory) with one role and database per application:
 #   temporal -> temporal, temporal_visibility      litellm -> litellm (keys, budgets, spend)
+#   rag -> rag (pgvector: study-notes chunks and embeddings)
 # Each role owns only its own database and cannot read the other's tables (checked by
 # scripts/verify-security.sh). Credentials are SealedSecrets
 # (scripts/seal-secrets.sh).
@@ -22,6 +23,12 @@ spec:
         login: true
         passwordSecret:
           name: litellm-db-credentials
+      - name: rag
+        ensure: present
+        login: true
+        connectionLimit: 20
+        passwordSecret:
+          name: rag-db-credentials
   postgresql:
     parameters:
       max_connections: "100"
@@ -45,6 +52,20 @@ spec:
     name: temporal-pg
   name: litellm
   owner: litellm
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: rag
+  namespace: database
+spec:
+  cluster:
+    name: temporal-pg
+  name: rag
+  owner: rag
+  extensions:
+    - name: vector                     # installed by the operator; the rag role is not superuser
+      ensure: present
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

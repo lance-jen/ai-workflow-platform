@@ -4,12 +4,27 @@ version = "0.1.0"
 description = "Temporal workers for the AI workflow platform"
 requires-python = ">=3.12"
 dependencies = [
-    "temporalio",
-    "openai",                       # talks to the LiteLLM proxy (OpenAI-compatible)
-    "langgraph",
-    "opentelemetry-sdk",
-    "opentelemetry-exporter-otlp",
+    "temporalio[opentelemetry]==1.38.0",
+    "openai==3.66.0",                       # talks to the LiteLLM proxy (OpenAI-compatible)
+    "psycopg[binary,pool]==3.3.10",
+    "pgvector==0.5.1",
+    "opentelemetry-sdk==1.46.1",
+    "opentelemetry-exporter-otlp-proto-http==1.46.1",
+    "opentelemetry-instrumentation-httpx",  # propagates traceparent to LiteLLM
 ]
+# LangGraph arrives with the alert-triage agent (multi-step tool use); the RAG flow is linear
+# and Temporal already orchestrates it.
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rag"]

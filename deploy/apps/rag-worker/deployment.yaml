@@ -1,0 +1,65 @@
+# Study-notes RAG worker: Temporal task queue "rag". Talks to Temporal, LiteLLM (its own
+# virtual key: models qwen3-8b and bge-m3, $5/30d, 600 rpm) and its pgvector database.
+# Network: workers-egress + rag-worker-db-egress (platform-owned NetworkPolicies).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-worker
+  namespace: apps
+  labels: {app.kubernetes.io/name: rag-worker, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: rag-worker}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rag-worker
+        aiops/role: temporal-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 60   # let in-flight activities finish
+      containers:
+        - name: worker
+          image: aiops/rag-worker:0.1.0     # built locally, loaded with `kind load` (scripts/build-workers.sh)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: metrics, containerPort: 9090}
+          env:
+            - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            - {name: LITELLM_BASE_URL, value: http://litellm.ai-platform.svc:4000}
+            - {name: PGHOST, value: temporal-pg-rw.database.svc}
+            - {name: PGDATABASE, value: rag}
+            - {name: PGSSLMODE, value: require}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
+            - {name: OTEL_SERVICE_NAME, value: rag-worker}
+          envFrom:
+            - secretRef: {name: rag-db-credentials}     # PGUSER, PGPASSWORD
+            - secretRef: {name: rag-worker-litellm}     # LITELLM_API_KEY
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: rag-worker
+  namespace: apps
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: rag-worker}
+  podMetricsEndpoints:
+    - port: metrics

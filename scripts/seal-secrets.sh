@@ -54,4 +54,12 @@ seal ai-platform litellm-secrets "$out/ai-platform-litellm-secrets.yaml" -- \
   generic litellm-secrets \
   --from-literal=PROXY_MASTER_KEY="sk-$(rand 40)" \
   --from-literal=LITELLM_SALT_KEY="sk-$(rand 40)"
-unset db_password litellm_db_password
+
+rag_db_password=$(rand 32)
+seal database rag-db-credentials "$out/database-rag-db-credentials.yaml" -- \
+  generic rag-db-credentials --type=kubernetes.io/basic-auth \
+  --from-literal=username=rag --from-literal=password="$rag_db_password"
+seal apps rag-db-credentials "$out/apps-rag-db-credentials.yaml" -- \
+  generic rag-db-credentials \
+  --from-literal=PGUSER=rag --from-literal=PGPASSWORD="$rag_db_password"
+unset db_password litellm_db_password rag_db_password

@@ -1,0 +1,88 @@
+"""Workflows: deterministic orchestration only. All I/O goes through activities."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from temporalio import workflow
+from temporalio.common import RetryPolicy
+
+with workflow.unsafe.imports_passed_through():
+    from .activities import RagActivities
+    from .models import AskInput, AskResult, IngestInput, IngestResult, Source
+
+LLM_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=4,
+    non_retryable_error_types=["LLMRequestRejected"],  # budget, model scope, bad request
+)
+
+NOT_FOUND = "筆記中沒有找到相關內容，所以不回答，以免臆測。可以換個問法，或先匯入相關筆記。"
+
+
+@workflow.defn
+class IngestDocumentWorkflow:
+    """One workflow per document; the workflow id is derived from the path, so concurrent
+    ingests of the same file are deduplicated by Temporal."""
+
+    @workflow.run
+    async def run(self, inp: IngestInput) -> IngestResult:
+        return await workflow.execute_activity_method(
+            RagActivities.ingest_document,
+            inp,
+            start_to_close_timeout=timedelta(minutes=10),
+            heartbeat_timeout=timedelta(minutes=2),
+            retry_policy=LLM_RETRY,
+        )
+
+
+@workflow.defn
+class AskWorkflow:
+    """Retrieve, then generate an answer that cites the retrieved chunks.
+
+    If the best chunk scores below min_score the LLM is not called at all: the answer says
+    the notes do not cover it. Cheaper, and it removes the main source of hallucination.
+    """
+
+    def __init__(self) -> None:
+        self._stage = "starting"
+
+    @workflow.query
+    def stage(self) -> str:
+        return self._stage
+
+    @workflow.run
+    async def run(self, inp: AskInput) -> AskResult:
+        self._stage = "retrieving"
+        retrieval = await workflow.execute_activity_method(
+            RagActivities.retrieve,
+            args=[inp.question, inp.top_k, inp.min_score],
+            start_to_close_timeout=timedelta(seconds=60),
+            retry_policy=LLM_RETRY,
+        )
+        hits = [h for h in retrieval.hits if h.score >= inp.min_score]
+        if not hits:
+            self._stage = "done"
+            return AskResult(answer=NOT_FOUND, grounded=False)
+
+        self._stage = "generating"
+        gen = await workflow.execute_activity_method(
+            RagActivities.generate,
+            args=[inp.question, hits],
+            start_to_close_timeout=timedelta(minutes=3),
+            retry_policy=LLM_RETRY,
+        )
+        self._stage = "done"
+        return AskResult(
+            answer=gen.answer,
+            grounded=True,
+            sources=[
+                Source(ref=i, path=h.path, heading=h.heading, score=round(h.score, 3))
+                for i, h in enumerate(hits, start=1)
+            ],
+            model=gen.model,
+            input_tokens=gen.input_tokens,
+            output_tokens=gen.output_tokens,
+        )

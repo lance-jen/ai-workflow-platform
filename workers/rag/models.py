@@ -1,0 +1,67 @@
+"""Workflow and activity payloads. Plain dataclasses: Temporal's default converter handles them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class IngestInput:
+    path: str  # e.g. "Learning-Certification/01-cka/cheatsheet.md"
+    content: str
+    content_hash: str  # sha256 of content; unchanged documents are skipped
+
+
+@dataclass
+class IngestResult:
+    path: str
+    chunks: int
+    skipped: bool
+
+
+@dataclass
+class AskInput:
+    question: str
+    top_k: int = 6
+    # Below this cosine similarity the notes do not cover the question: answer "not found"
+    # without calling the LLM instead of letting it guess (calibrated in docs/rag.md).
+    min_score: float = 0.5
+
+
+@dataclass
+class Hit:
+    path: str
+    heading: str
+    text: str
+    score: float
+
+
+@dataclass
+class Retrieval:
+    hits: list[Hit] = field(default_factory=list)
+
+
+@dataclass
+class Generation:
+    answer: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass
+class Source:
+    ref: int
+    path: str
+    heading: str
+    score: float
+
+
+@dataclass
+class AskResult:
+    answer: str
+    grounded: bool  # False when retrieval found nothing relevant and the LLM was not called
+    sources: list[Source] = field(default_factory=list)
+    model: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0

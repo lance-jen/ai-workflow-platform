@@ -62,16 +62,16 @@ if pod t6 apps $IMG '{}' false yes | $K apply --dry-run=server -f - >/dev/null 2
 if pod t7 apps $IMG '{"aiops/needs-kube-api": "true"}' omit yes | $K apply --dry-run=server -f - >/dev/null 2>&1; then ok "apps: kube-api pod may mount token"; else bad "apps: kube-api pod denied"; fi
 
 echo "--- network policy (real pods)"
-$K -n apps delete pod --all --now >/dev/null 2>&1
-$K -n ai-platform delete pod --all --now >/dev/null 2>&1
+$K -n apps delete pod plain worker --ignore-not-found --now >/dev/null 2>&1   # only our probes
+$K -n ai-platform delete pod probe-litellm --ignore-not-found --now >/dev/null 2>&1
 pod plain apps $IMG '{}' false yes | $K apply -f - >/dev/null
 pod worker apps $IMG '{"aiops/role": "temporal-worker"}' false yes | $K apply -f - >/dev/null
-pod litellm ai-platform $IMG '{"app.kubernetes.io/name": "litellm"}' false yes | $K apply -f - >/dev/null
+pod probe-litellm ai-platform $IMG '{"app.kubernetes.io/name": "litellm"}' false yes | $K apply -f - >/dev/null
 # observability has no egress policy, so this pod isolates the database namespace's ingress policy.
 $K -n observability delete pod outsider --now >/dev/null 2>&1
 pod outsider observability $IMG '{}' false yes | $K apply -f - >/dev/null
 $K -n apps wait --for=condition=Ready pod/plain pod/worker --timeout=120s >/dev/null
-$K -n ai-platform wait --for=condition=Ready pod/litellm --timeout=120s >/dev/null
+$K -n ai-platform wait --for=condition=Ready pod/probe-litellm --timeout=120s >/dev/null
 $K -n observability wait --for=condition=Ready pod/outsider --timeout=120s >/dev/null
 try() { $K -n "$1" exec "$2" -- curl -s -m 5 -o /dev/null -w '%{http_code}' "$3" 2>/dev/null || true; }
 reach() { local c; c=$(try "$1" "$2" "$3"); if [ -n "$c" ] && [ "$c" != 000 ]; then ok "$4 (http $c)"; else bad "$4 (blocked)"; fi; }
@@ -82,13 +82,13 @@ block apps plain   https://github.com                         "apps: plain pod c
 block apps worker  https://github.com                         "apps: worker cannot reach internet"
 block apps worker  http://host.docker.internal:11434/api/version "apps: worker cannot reach Ollama directly"
 block apps worker  http://ollama.ai-platform:11434/api/version   "apps: worker cannot reach Ollama via service"
-reach ai-platform litellm http://host.docker.internal:11434/api/version "ai-platform: litellm reaches Ollama host"
+reach ai-platform probe-litellm http://host.docker.internal:11434/api/version "ai-platform: litellm reaches Ollama host"
 # The path LiteLLM really uses. Needs 200, not just a reply: Ollama answers 403 to Host headers it
 # does not trust (the short name ollama.ai-platform), and the CNP must allow the queried FQDN.
-c=$(try ai-platform litellm http://ollama.ai-platform.svc.cluster.local:11434/api/version)
+c=$(try ai-platform probe-litellm http://ollama.ai-platform.svc.cluster.local:11434/api/version)
 if [ "$c" = 200 ]; then ok "ai-platform: litellm reaches Ollama via service FQDN (http 200)"; else bad "ai-platform: litellm via service FQDN (got ${c:-none})"; fi
-block ai-platform litellm https://github.com                  "ai-platform: litellm cannot reach internet"
-block ai-platform litellm http://1.1.1.1                      "ai-platform: litellm cannot reach raw IPs"
+block ai-platform probe-litellm https://github.com                  "ai-platform: litellm cannot reach internet"
+block ai-platform probe-litellm http://1.1.1.1                      "ai-platform: litellm cannot reach raw IPs"
 
 echo "--- database isolation"
 PG=temporal-pg-rw.database.svc
@@ -153,6 +153,6 @@ docker exec aiops-control-plane grep -c '"objectRef":{"resource":"secrets"' /var
 if docker exec aiops-control-plane grep '"objectRef":{"resource":"secrets"' /var/log/kubernetes/audit/audit.log | grep -q '"requestObject"'; then bad "secret payload leaked into audit log"; else ok "no secret payloads in audit log"; fi
 
 $K -n apps delete pod plain worker --now >/dev/null 2>&1
-$K -n ai-platform delete pod litellm --now >/dev/null 2>&1
+$K -n ai-platform delete pod probe-litellm --now >/dev/null 2>&1
 $K -n observability delete pod outsider --now >/dev/null 2>&1
 echo "=== $pass passed, $fail failed"

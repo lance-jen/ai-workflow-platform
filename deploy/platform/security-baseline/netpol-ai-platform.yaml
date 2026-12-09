@@ -23,6 +23,10 @@ spec:
 ---
 # FQDN egress needs Cilium's DNS proxy: the DNS rule makes Cilium learn which IPs
 # host.docker.internal resolves to, and the toFQDNs rule allows only those.
+# Clients use the ExternalName Service, and Cilium records the answer under the name that
+# was queried (ollama.ai-platform.svc.cluster.local), not the CNAME target, so both names
+# are listed. host.docker.internal:11434 is an SSH tunnel to the inference node
+# (scripts/ollama-tunnel.sh).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -44,6 +48,7 @@ spec:
             dns:
               - matchPattern: "*"
     - toFQDNs:
+        - matchName: ollama.ai-platform.svc.cluster.local
         - matchName: host.docker.internal
       toPorts:
         - ports:

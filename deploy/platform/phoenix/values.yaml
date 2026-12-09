@@ -18,3 +18,5 @@ server:
 resources:
   requests: { cpu: 50m, memory: 256Mi }
   limits: { memory: 768Mi }
+service:
+  type: ClusterIP                        # chart default is NodePort; reach it with port-forward

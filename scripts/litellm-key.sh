@@ -6,6 +6,8 @@
 # Usage: scripts/litellm-key.sh <alias> <namespace> <models,comma> <max_budget_usd> <rpm> [--force]
 #   e.g. scripts/litellm-key.sh rag-worker apps qwen3-8b,bge-m3 5 600
 #
+# KEY_NAME overrides the key inside the Secret (default LITELLM_API_KEY), e.g. OPENAI_API_KEY
+# for tools that only read the OpenAI variable.
 # The key lives in LiteLLM's database; after recreating that database run again with --force.
 # The plain key never touches disk: it goes from the API response straight into kubeseal.
 set -euo pipefail
@@ -35,7 +37,7 @@ curl -sf --cacert "$ca" -H "Authorization: Bearer $master" -H 'Content-Type: app
     "$url/key/generate" -d "$body" \
   | jq -j .key \
   | kubectl create secret generic "$alias-litellm" --namespace "$ns" \
-      --from-file=LITELLM_API_KEY=/dev/stdin --dry-run=client -o yaml \
+      --from-file="${KEY_NAME:-LITELLM_API_KEY}"=/dev/stdin --dry-run=client -o yaml \
   | kubeseal --context kind-aiops --controller-namespace kube-system \
       --controller-name sealed-secrets-controller --format yaml > "$out"
 unset master

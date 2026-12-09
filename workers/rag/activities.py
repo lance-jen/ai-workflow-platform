@@ -11,7 +11,8 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from .chunking import chunk_markdown, embedding_text
-from .models import Generation, Hit, IngestInput, IngestResult, Retrieval
+from .models import Generation, Hit, IngestInput, IngestResult, PruneInput, PruneResult, Retrieval
+from .selection import find_secrets
 
 EMBED_MODEL = "bge-m3"
 EMBED_DIM = 1024
@@ -76,6 +77,13 @@ class RagActivities:
 
     @activity.defn
     async def ingest_document(self, inp: IngestInput) -> IngestResult:
+        # Defence in depth: the CLI scans too, but the worker must not trust its caller.
+        hits = find_secrets(inp.content)
+        if hits:
+            raise ApplicationError(
+                f"{inp.path}: secret-like value ({', '.join(f'{h.rule} line {h.line}' for h in hits[:5])})",
+                type="SecretDetected", non_retryable=True,
+            )
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT content_hash FROM documents WHERE path = %s", (inp.path,)
@@ -111,6 +119,21 @@ class RagActivities:
                 )
         _ingested.add(len(chunks))
         return IngestResult(path=inp.path, chunks=len(chunks), skipped=False)
+
+    @activity.defn
+    async def prune_documents(self, inp: PruneInput) -> PruneResult:
+        """Delete documents under prefix that are not in keep (removed, ignored or rejected)."""
+        if not inp.prefix or not inp.keep:
+            raise ApplicationError("refusing to prune without a prefix and a keep list",
+                                   type="UnsafePrune", non_retryable=True)
+        async with self.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                """DELETE FROM documents
+                   WHERE path LIKE %s AND NOT (path = ANY(%s)) RETURNING path""",
+                (inp.prefix.replace("%", r"\%").replace("_", r"\_") + "/%", inp.keep),
+            )
+            removed = sorted(r[0] for r in await cur.fetchall())
+        return PruneResult(removed=removed)
 
     @activity.defn
     async def retrieve(self, question: str, top_k: int, min_score: float) -> Retrieval:

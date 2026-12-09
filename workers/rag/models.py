@@ -65,3 +65,14 @@ class AskResult:
     model: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
+
+
+@dataclass
+class PruneInput:
+    prefix: str  # e.g. "Learning-Certification"; only paths under it are touched
+    keep: list[str] = field(default_factory=list)  # full paths that stay
+
+
+@dataclass
+class PruneResult:
+    removed: list[str] = field(default_factory=list)

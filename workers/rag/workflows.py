@@ -9,14 +9,14 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from .activities import RagActivities
-    from .models import AskInput, AskResult, IngestInput, IngestResult, Source
+    from .models import AskInput, AskResult, IngestInput, IngestResult, PruneInput, PruneResult, Source
 
 LLM_RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
     backoff_coefficient=2.0,
     maximum_interval=timedelta(seconds=30),
     maximum_attempts=4,
-    non_retryable_error_types=["LLMRequestRejected"],  # budget, model scope, bad request
+    non_retryable_error_types=["LLMRequestRejected", "SecretDetected"],
 )
 
 NOT_FOUND = "筆記中沒有找到相關內容，所以不回答，以免臆測。可以換個問法，或先匯入相關筆記。"
@@ -35,6 +35,20 @@ class IngestDocumentWorkflow:
             start_to_close_timeout=timedelta(minutes=10),
             heartbeat_timeout=timedelta(minutes=2),
             retry_policy=LLM_RETRY,
+        )
+
+
+@workflow.defn
+class PruneDocumentsWorkflow:
+    """Remove documents that left the corpus: deleted, .ragignore'd, or rejected by the scan."""
+
+    @workflow.run
+    async def run(self, inp: PruneInput) -> PruneResult:
+        return await workflow.execute_activity_method(
+            RagActivities.prune_documents,
+            inp,
+            start_to_close_timeout=timedelta(minutes=2),
+            retry_policy=RetryPolicy(maximum_attempts=3, non_retryable_error_types=["UnsafePrune"]),
         )
 
 

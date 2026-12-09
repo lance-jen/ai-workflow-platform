@@ -9,7 +9,7 @@ from temporalio.client import WorkflowFailureError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from rag.models import AskInput, Generation, Hit, IngestInput, IngestResult, Retrieval
+from rag.models import AskInput, Generation, Hit, IngestInput, IngestResult, PruneInput, Retrieval
 from rag.workflows import NOT_FOUND, AskWorkflow, IngestDocumentWorkflow
 
 calls: list[str] = []
@@ -74,3 +74,20 @@ async def test_ingest(env):
         r = await env.client.execute_workflow(
             IngestDocumentWorkflow.run, IngestInput("x.md", "c", "h"), id="i", task_queue="t")
     assert r.chunks == 3
+
+
+async def test_secret_in_content_fails_without_retry():
+    """The real activity's scan, called directly: SecretDetected is non-retryable."""
+    from rag.activities import RagActivities
+    acts = RagActivities(llm=None, pool=None)
+    with pytest.raises(ApplicationError) as e:
+        await acts.ingest_document(IngestInput("x.md", "token AKIA" + "Q" * 16, "h"))
+    assert e.value.type == "SecretDetected" and e.value.non_retryable
+    assert "AKIA" not in str(e.value)
+
+
+async def test_prune_refuses_empty_keep_list():
+    from rag.activities import RagActivities
+    with pytest.raises(ApplicationError) as e:
+        await RagActivities(llm=None, pool=None).prune_documents(PruneInput("Learning-Certification", []))
+    assert e.value.type == "UnsafePrune"

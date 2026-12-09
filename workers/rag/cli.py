@@ -1,5 +1,8 @@
 """Command-line client: ingest a directory of Markdown notes, or ask a question.
 
+Ingest selects git-tracked Markdown only, honours .ragignore, rejects files with secret-like
+values (rag/selection.py), then prunes stored documents that left the selection.
+
   python -m rag.cli ingest ~/Claude/Learning-Certification --prefix Learning-Certification
   python -m rag.cli ask "CKA 考試中 etcd 備份怎麼做？"
 
@@ -23,11 +26,9 @@ from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.service import TLSConfig
 
 from . import TASK_QUEUE
-from .models import AskInput, IngestInput
-from .workflows import AskWorkflow, IngestDocumentWorkflow
-
-MAX_BYTES = 400_000  # skip generated dumps; notes are far smaller
-SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__"}
+from .models import AskInput, IngestInput, PruneInput
+from .selection import select
+from .workflows import AskWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
 
 
 async def connect() -> Client:
@@ -43,12 +44,15 @@ def workflow_id_for(path: str) -> str:
     return "ingest-" + re.sub(r"[^A-Za-z0-9._/-]", "_", path)[:200]
 
 
-async def ingest(root: Path, prefix: str, concurrency: int) -> None:
+async def ingest(root: Path, prefix: str, concurrency: int, dry_run: bool, prune: bool) -> None:
+    sel = select(root)
+    for rel, reason in sel.excluded.items():
+        print(f"EXCLUDE {rel}: {reason}")
+    if dry_run:
+        print(json.dumps({"included": len(sel.included), "excluded": len(sel.excluded)}))
+        return
     client = await connect()
-    files = sorted(
-        p for p in root.rglob("*.md")
-        if not SKIP_DIRS.intersection(p.parts) and p.stat().st_size <= MAX_BYTES
-    )
+    files = [root / rel for rel in sel.included]
     sem = asyncio.Semaphore(concurrency)
     totals = {"ingested": 0, "skipped": 0, "chunks": 0, "failed": 0}
 
@@ -71,7 +75,18 @@ async def ingest(root: Path, prefix: str, concurrency: int) -> None:
         totals["chunks"] += r.chunks
 
     await asyncio.gather(*(one(p) for p in files))
-    print(json.dumps({"files": len(files), **totals}))
+    removed: list[str] = []
+    if prune and prefix and sel.included:
+        r = await client.execute_workflow(
+            PruneDocumentsWorkflow.run,
+            PruneInput(prefix, [f"{prefix}/{rel}" for rel in sel.included]),
+            id=f"prune-{prefix}", task_queue=TASK_QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+        )
+        removed = r.removed
+        for path in removed:
+            print(f"REMOVED {path}")
+    print(json.dumps({"files": len(files), "excluded": len(sel.excluded), "removed": len(removed), **totals}))
 
 
 async def ask(question: str, top_k: int, min_score: float) -> None:
@@ -93,13 +108,16 @@ def main() -> None:
     i.add_argument("root", type=Path)
     i.add_argument("--prefix", default="")
     i.add_argument("--concurrency", type=int, default=4)
+    i.add_argument("--dry-run", action="store_true", help="only show what would be included")
+    i.add_argument("--no-prune", dest="prune", action="store_false",
+                   help="keep stored documents that are no longer in the selection")
     a = sub.add_parser("ask")
     a.add_argument("question")
     a.add_argument("--top-k", type=int, default=6)
     a.add_argument("--min-score", type=float, default=0.5)
     args = ap.parse_args()
     if args.cmd == "ingest":
-        asyncio.run(ingest(args.root.expanduser(), args.prefix, args.concurrency))
+        asyncio.run(ingest(args.root.expanduser(), args.prefix, args.concurrency, args.dry_run, args.prune))
     else:
         asyncio.run(ask(args.question, args.top_k, args.min_score))
 

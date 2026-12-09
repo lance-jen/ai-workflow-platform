@@ -26,7 +26,7 @@ from temporalio.worker import Worker
 
 from . import TASK_QUEUE
 from .activities import RagActivities, configure_connection, ensure_schema
-from .workflows import AskWorkflow, IngestDocumentWorkflow
+from .workflows import AskWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
 
 log = logging.getLogger("rag.worker")
 
@@ -77,8 +77,8 @@ async def main() -> None:
     worker = Worker(
         client,
         task_queue=TASK_QUEUE,
-        workflows=[IngestDocumentWorkflow, AskWorkflow],
-        activities=[acts.ingest_document, acts.retrieve, acts.generate],
+        workflows=[IngestDocumentWorkflow, AskWorkflow, PruneDocumentsWorkflow],
+        activities=[acts.ingest_document, acts.prune_documents, acts.retrieve, acts.generate],
         max_concurrent_activities=4,  # one inference node: do not flood Ollama
     )
 

@@ -16,8 +16,26 @@ server:
   telemetryEnabled: false                # no usage data leaves the laptop
   enablePrometheus: true
 resources:
-  requests: { cpu: 50m, memory: 256Mi }
-  limits: { memory: 768Mi }
+  requests: { cpu: 50m, memory: 384Mi }
+  limits: { memory: 1Gi }                # OOMKilled at 768Mi (UI queries + agent assistant)
+# Playground and the agent assistant (Chat and Background models) call qwen3-8b on the Mac mini
+# through LiteLLM with Phoenix's own virtual key (scripts/litellm-key.sh phoenix ...: qwen3-8b
+# only, $2/30d, 60 rpm). In the UI pick provider "OpenAI" and type the model name "qwen3-8b".
+additionalEnv:
+  - name: OPENAI_BASE_URL
+    value: http://litellm.ai-platform.svc:4000/v1
+  - name: OPENAI_API_KEY
+    valueFrom:
+      secretKeyRef: { name: phoenix-litellm, key: OPENAI_API_KEY }
+  - name: PHOENIX_ALLOWED_PROVIDERS      # every model goes through LiteLLM; hide the rest
+    value: OPENAI
+  # The assistant reads trace data, which is untrusted (prompt injection through span content).
+  # Give it no shell, no web and no GitHub, and no code sandbox.
+  - { name: PHOENIX_AGENTS_DISABLE_BASH, value: "true" }
+  - { name: PHOENIX_AGENTS_DISABLE_WEB_ACCESS, value: "true" }
+  - { name: PHOENIX_AGENTS_DISABLE_GITHUB, value: "true" }
+sandbox:
+  allowedProviders: NONE
 service:
   type: ClusterIP                        # chart default is NodePort; reach it with port-forward
 ingress:

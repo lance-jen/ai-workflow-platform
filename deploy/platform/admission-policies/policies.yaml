@@ -74,3 +74,47 @@ spec:
     namespaceSelector:
       matchLabels:
         security.aiops/enforce: "true"
+---
+# Secure default instead of a rejection: Pods in enforced namespaces that do not say anything
+# about the token get automountServiceAccountToken: false. Third-party charts (LiteLLM) can
+# only set it on the ServiceAccount, which the validating policy above cannot see. A Pod that
+# explicitly asks for a token still needs the aiops/needs-kube-api label.
+# Mutating admission runs before validating admission, so resources-and-tokens sees the result.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: default-no-sa-token
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: no-kube-api-label
+      expression: "!(has(object.metadata.labels) && 'aiops/needs-kube-api' in object.metadata.labels)"
+    - name: token-not-specified
+      expression: "!has(object.spec.automountServiceAccountToken)"
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          Object{
+            spec: Object.spec{
+              automountServiceAccountToken: false
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: default-no-sa-token
+spec:
+  policyName: default-no-sa-token
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        security.aiops/enforce: "true"

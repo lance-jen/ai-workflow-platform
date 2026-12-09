@@ -52,7 +52,10 @@ IMG=curlimages/curl:8.11.1
 expect_deny "apps: :latest image denied"      "$(pod t1 apps curlimages/curl:latest '{}' false yes)"
 expect_deny "apps: untagged image denied"     "$(pod t2 apps curlimages/curl '{}' false yes)"
 expect_deny "apps: missing limits denied"     "$(pod t3 apps $IMG '{}' false no)"
-expect_deny "apps: auto-mounted token denied" "$(pod t4 apps $IMG '{}' omit yes)"
+expect_deny "apps: explicit SA token denied"   "$(pod t4 apps $IMG '{}' true yes)"
+# MutatingAdmissionPolicy default-no-sa-token: an unspecified token becomes false.
+am=$(pod t8 apps $IMG '{}' omit yes | $K apply --dry-run=server -o jsonpath='{.spec.automountServiceAccountToken}' -f - 2>/dev/null || true)
+if [ "$am" = false ]; then ok "apps: unspecified SA token defaulted to false"; else bad "apps: unspecified SA token not defaulted (got '${am}')"; fi
 priv=$(pod t5 apps $IMG '{}' false yes | sed 's/allowPrivilegeEscalation: false/privileged: true/')
 expect_deny "apps: privileged denied by PSA"  "$priv"
 if pod t6 apps $IMG '{}' false yes | $K apply --dry-run=server -f - >/dev/null 2>&1; then ok "apps: compliant pod allowed"; else bad "apps: compliant pod denied"; fi

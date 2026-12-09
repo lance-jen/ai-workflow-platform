@@ -1,5 +1,6 @@
 # LiteLLM is the only workload allowed to reach a model. It accepts calls only from Temporal
-# workers and may leave the cluster only to the Ollama host, by FQDN.
+# workers and may leave the cluster only to the Ollama host, by FQDN. Inside the cluster it may
+# reach its Postgres database and the OTel Collector (traces, metrics).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -53,3 +54,34 @@ spec:
       toPorts:
         - ports:
             - { port: "11434", protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: litellm-egress-in-cluster
+  namespace: ai-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: database
+          podSelector:
+            matchLabels:
+              cnpg.io/podRole: instance
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: opentelemetry-collector
+      ports:
+        - { protocol: TCP, port: 4317 }
+        - { protocol: TCP, port: 4318 }

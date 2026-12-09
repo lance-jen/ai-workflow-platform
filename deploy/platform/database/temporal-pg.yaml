@@ -1,5 +1,8 @@
-# Postgres for Temporal (persistence + visibility), managed by CloudNativePG.
-# Credentials come from the SealedSecret database/temporal-db-credentials (scripts/seal-secrets.sh).
+# One Postgres instance (laptop memory) with one role and database per application:
+#   temporal -> temporal, temporal_visibility      litellm -> litellm (keys, budgets, spend)
+# Each role owns only its own database and cannot read the other's tables (checked by
+# scripts/verify-security.sh). Credentials are SealedSecrets
+# (scripts/seal-secrets.sh).
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -12,6 +15,13 @@ spec:
   resources:
     requests: { cpu: 50m, memory: 192Mi }
     limits: { memory: 512Mi }
+  managed:
+    roles:
+      - name: litellm
+        ensure: present
+        login: true
+        passwordSecret:
+          name: litellm-db-credentials
   postgresql:
     parameters:
       max_connections: "100"
@@ -24,6 +34,17 @@ spec:
         name: temporal-db-credentials
       postInitSQL:
         - CREATE DATABASE temporal_visibility OWNER temporal
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: litellm
+  namespace: database
+spec:
+  cluster:
+    name: temporal-pg
+  name: litellm
+  owner: litellm
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

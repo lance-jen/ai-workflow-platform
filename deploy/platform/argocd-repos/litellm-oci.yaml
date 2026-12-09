@@ -1,0 +1,14 @@
+# Public OCI Helm registry for the LiteLLM chart. No credentials: Argo CD only needs to know
+# that this URL is an OCI registry.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-litellm-oci
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: helm
+  name: litellm
+  url: ghcr.io/berriai
+  enableOCI: "true"

@@ -1,0 +1,90 @@
+# LiteLLM proxy: the single gateway to every model (OpenAI-compatible API on :4000).
+# - Virtual keys with budgets and rate limits per caller (OWASP LLM10 unbounded consumption)
+# - Keys, budgets and spend in Postgres (database/litellm, CloudNativePG)
+# - OTel traces + GenAI metrics (TTFT, tokens, cost, latency) -> OTel Collector
+nameOverride: litellm                  # pod label app.kubernetes.io/name=litellm (network policies)
+fullnameOverride: litellm
+replicaCount: 1
+
+image:
+  repository: ghcr.io/berriai/litellm-non_root
+  tag: "1.110.4"
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  automount: false                     # no Kubernetes API access needed
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: { drop: [ALL] }
+  readOnlyRootFilesystem: false        # Prisma writes its engine cache on start-up
+
+masterkeySecretName: litellm-secrets   # SealedSecret, see scripts/seal-secrets.sh
+masterkeySecretKey: PROXY_MASTER_KEY
+environmentSecrets:
+  - litellm-secrets                    # LITELLM_SALT_KEY
+
+db:
+  useExisting: true
+  deployStandalone: false
+  endpoint: temporal-pg-rw.database.svc
+  database: litellm
+  secret:
+    name: litellm-db-credentials
+    usernameKey: username
+    passwordKey: password
+
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { memory: 1536Mi }
+
+migrationJob:
+  enabled: true
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+logLevel: INFO
+envVars:
+  OTEL_EXPORTER: otlp_http
+  OTEL_ENDPOINT: http://otel-collector.observability.svc:4318
+  OTEL_SERVICE_NAME: litellm
+  LITELLM_OTEL_INTEGRATION_ENABLE_METRICS: "true"
+  # Prompts and completions go into traces so they can be debugged in Phoenix. Acceptable on
+  # a laptop with synthetic data; turn off before anything real flows through (OWASP LLM02).
+  OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "true"
+  LITELLM_TELEMETRY: "False"           # no usage data leaves the laptop
+  LITELLM_LOCAL_MODEL_COST_MAP: "True" # egress is Ollama-only; do not fetch the cost map from GitHub
+
+proxy_config:
+  model_list:
+    - model_name: qwen3-8b
+      litellm_params:
+        model: ollama_chat/qwen3:8b
+        # Full name on purpose: Ollama returns 403 for the short name (Host-header check).
+        api_base: http://ollama.ai-platform.svc.cluster.local:11434
+        num_ctx: 8192
+        timeout: 120
+      model_info:
+        mode: chat
+    - model_name: bge-m3
+      litellm_params:
+        model: ollama/bge-m3
+        api_base: http://ollama.ai-platform.svc.cluster.local:11434
+      model_info:
+        mode: embedding
+  litellm_settings:
+    callbacks: ["otel"]
+    drop_params: true
+    request_timeout: 120
+  router_settings:
+    num_retries: 1
+  general_settings:
+    master_key: os.environ/PROXY_MASTER_KEY
+    store_model_in_db: false           # models live in git, not in the UI
+    disable_spend_logs: false
+    store_prompts_in_spend_logs: false # spend rows keep tokens and cost, not content

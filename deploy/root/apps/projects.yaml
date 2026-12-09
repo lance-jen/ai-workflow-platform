@@ -22,6 +22,7 @@ spec:
     - https://open-telemetry.github.io/opentelemetry-helm-charts
     - registry-1.docker.io/arizephoenix
     - https://go.temporal.io/helm-charts
+    - ghcr.io/berriai
   destinations:
     - {server: 'https://kubernetes.default.svc', namespace: "*"}
   clusterResourceWhitelist:

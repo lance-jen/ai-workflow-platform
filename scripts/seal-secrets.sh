@@ -39,4 +39,19 @@ seal observability phoenix-secret "$out/observability-phoenix-secret.yaml" -- \
   --from-literal=PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD="$(rand 24)" \
   --from-literal=PHOENIX_POSTGRES_PASSWORD="" \
   --from-literal=PHOENIX_SMTP_PASSWORD=""
-unset db_password
+
+litellm_db_password=$(rand 32)
+seal database litellm-db-credentials "$out/database-litellm-db-credentials.yaml" -- \
+  generic litellm-db-credentials --type=kubernetes.io/basic-auth \
+  --from-literal=username=litellm --from-literal=password="$litellm_db_password"
+seal ai-platform litellm-db-credentials "$out/ai-platform-litellm-db-credentials.yaml" -- \
+  generic litellm-db-credentials \
+  --from-literal=username=litellm --from-literal=password="$litellm_db_password"
+
+# PROXY_MASTER_KEY: admin key (creates virtual keys). LITELLM_SALT_KEY encrypts model
+# credentials stored in the database: never rotate it with --force once keys exist.
+seal ai-platform litellm-secrets "$out/ai-platform-litellm-secrets.yaml" -- \
+  generic litellm-secrets \
+  --from-literal=PROXY_MASTER_KEY="sk-$(rand 40)" \
+  --from-literal=LITELLM_SALT_KEY="sk-$(rand 40)"
+unset db_password litellm_db_password

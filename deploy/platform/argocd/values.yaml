@@ -28,8 +28,9 @@ applicationSet:
 # Limits sized from metrics-server on 2026-12-09 (working set x ~2 for sync spikes).
 controller:
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    # 512Mi was OOMKilled once 20 Applications (incl. kube-prometheus-stack CRDs) were syncing.
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
 server:
   resources:
     requests: { cpu: 20m, memory: 64Mi }

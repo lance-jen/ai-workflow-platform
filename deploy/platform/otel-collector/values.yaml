@@ -51,8 +51,6 @@ config:
       endpoint: http://loki.observability.svc:3100/otlp
     prometheus:
       endpoint: "${env:MY_POD_IP}:8889"
-      resource_to_telemetry_conversion:
-        enabled: true
   service:
     pipelines:
       traces:

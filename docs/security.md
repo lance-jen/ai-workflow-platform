@@ -21,7 +21,7 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It tries what shoul
 
 | Control | Where | Status |
 |---|---|---|
-| Argo CD: no web exec, anonymous off, default read-only RBAC, UI only via port-forward | `deploy/platform/argocd/values.yaml` | done |
+| Argo CD: no web exec, anonymous off, default read-only RBAC, UI only through the loopback-bound Gateway (docs/access.md) | `deploy/platform/argocd/values.yaml` | done |
 | AppProjects: `apps` cannot create cluster-scoped objects or touch NetworkPolicy / quotas | `deploy/root/projects.yaml` | done |
 | Helm charts pinned to exact versions | `deploy/root/apps/*.yaml` | done |
 | Secrets only as SealedSecrets in git | Sealed Secrets controller | done (controller), planned (usage) |

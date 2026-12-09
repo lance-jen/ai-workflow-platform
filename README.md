@@ -73,6 +73,12 @@ Prove the security baseline behaves as designed:
 ./scripts/verify-security.sh
 ```
 
+## Access
+
+Every UI and API is served at `https://<service>.aiops.localhost` through the Cilium Gateway,
+bound to 127.0.0.1 only: Argo CD, Grafana, Phoenix, LiteLLM, Temporal (UI and gRPC),
+Prometheus, Alertmanager, Hubble. URLs, logins and the security model: [docs/access.md](docs/access.md).
+
 ## Repository layout
 
 ```

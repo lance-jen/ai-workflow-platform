@@ -90,7 +90,6 @@ if [ "$c" = 200 ]; then ok "ai-platform: litellm reaches Ollama via service FQDN
 block ai-platform litellm https://github.com                  "ai-platform: litellm cannot reach internet"
 block ai-platform litellm http://1.1.1.1                      "ai-platform: litellm cannot reach raw IPs"
 
-echo "--- RBAC"
 echo "--- database isolation"
 PG=temporal-pg-rw.database.svc
 # curl telnet:// connects and returns at once on success; a dropped SYN times out (exit 28).
@@ -98,6 +97,40 @@ if $K -n observability exec outsider -- curl -s -m 5 telnet://$PG:5432 </dev/nul
   bad "database: pod outside temporal reached Postgres"; else ok "database: pod outside temporal cannot reach Postgres"; fi
 if $K -n temporal exec deploy/temporal-admintools -- nc -z -w 5 $PG 5432 >/dev/null 2>&1; then
   ok "database: temporal reaches Postgres"; else bad "database: temporal cannot reach Postgres"; fi
+# Role isolation inside the shared instance: litellm may not read Temporal's tables.
+lpw=$($K -n database get secret litellm-db-credentials -o jsonpath='{.data.password}' | base64 -d)
+out=$($K -n database exec temporal-pg-1 -c postgres -- env PGPASSWORD="$lpw" psql -h 127.0.0.1 -U litellm -d temporal -tAc 'select count(*) from executions' 2>&1 || true)
+unset lpw
+if echo "$out" | grep -qiE "permission denied|not permitted|no pg_hba|does not exist"; then ok "database: litellm role cannot read Temporal tables"; else bad "database: litellm role read Temporal tables ($out)"; fi
+
+echo "--- gateway (https://*.aiops.localhost, scripts/edge.sh)"
+CA="$HOME/.config/aiops-ca/ca.crt"
+if [ -f "$CA" ] && docker ps --format '{{.Names}}' | grep -qx aiops-edge; then
+  c=$(curl -s -o /dev/null -m 10 --cacert "$CA" -w '%{http_code}' https://grafana.aiops.localhost/api/health || true)
+  [ "$c" = 200 ] && ok "gateway: TLS verifies against the local CA (grafana 200)" || bad "gateway: grafana via TLS (got $c)"
+  c=$(curl -s -o /dev/null -m 10 --cacert "$CA" -w '%{http_code}' https://unknown.aiops.localhost/ || true)
+  [ "$c" = 404 ] && ok "gateway: unknown host gets 404" || bad "gateway: unknown host (got $c)"
+  c=$(curl -s -o /dev/null -m 10 --cacert "$CA" -w '%{http_code}' https://litellm.aiops.localhost/key/list || true)
+  [ "$c" = 401 ] && ok "gateway: LiteLLM admin API needs a key (401)" || bad "gateway: LiteLLM /key/list without key (got $c)"
+  # Routes from namespaces outside the allow-list must not attach.
+  cat <<EOF | $K apply -f - >/dev/null
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: rogue, namespace: apps }
+spec:
+  parentRefs: [{ name: aiops, namespace: gateway }]
+  hostnames: ["rogue.aiops.localhost"]
+  rules: [{ backendRefs: [{ name: kubernetes, port: 443 }] }]
+EOF
+  sleep 5
+  st=$($K -n apps get httproute rogue -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].reason}')
+  [ "$st" = NotAllowedByListeners ] && ok "gateway: route from apps namespace rejected ($st)" || bad "gateway: route from apps namespace (reason ${st:-none})"
+  $K -n apps delete httproute rogue >/dev/null 2>&1
+else
+  echo "skip  gateway checks (run scripts/gateway-cert.sh and scripts/edge.sh start)"
+fi
+
+echo "--- RBAC"
 
 can() { $K auth can-i "$@" 2>/dev/null; }
 r=system:serviceaccount:apps:triage-reader; m=system:serviceaccount:apps:triage-remediator

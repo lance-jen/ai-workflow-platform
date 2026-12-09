@@ -42,6 +42,16 @@ config:
       limit_percentage: 80
       spike_limit_percentage: 25
     batch: {}
+    # Metric labels must be low-cardinality and free of request data. LiteLLM also attaches
+    # hidden_params and requester metadata (trace ids, request ids, HTTP headers, key hashes)
+    # to every data point: one new series per request, and headers in Prometheus. Keep only
+    # GenAI semantic-convention attributes and the virtual key alias.
+    transform/genai-metric-labels:
+      error_mode: ignore
+      metric_statements:
+        - context: datapoint
+          statements:
+            - keep_matching_keys(attributes, "^(gen_ai[._].*|.*user_api_key_alias)$")
   exporters:
     otlphttp/phoenix:
       endpoint: http://phoenix-svc.observability.svc:6006
@@ -59,7 +69,7 @@ config:
         exporters: [otlphttp/phoenix]
       metrics:
         receivers: [otlp]
-        processors: [memory_limiter, batch]
+        processors: [memory_limiter, transform/genai-metric-labels, batch]
         exporters: [prometheus]
       logs:
         receivers: [otlp]

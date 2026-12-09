@@ -48,7 +48,10 @@ SYSTEM_PROMPT = """你是學習筆記助理。只根據 <context> 裡的筆記�
 _tracer = trace.get_tracer("rag.activities")
 _meter = metrics.get_meter("rag")
 _top_score = _meter.create_histogram(
-    "rag.retrieval.top_score", description="Cosine similarity of the best chunk per question"
+    "rag.retrieval.top_score",
+    description="Cosine similarity of the best chunk per question",
+    # Scores live in 0..1; the default buckets (0, 5, 10, ...) would put every value in one.
+    explicit_bucket_boundaries_advisory=[0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 1.0],
 )
 _empty = _meter.create_counter(
     "rag.retrieval.below_threshold", description="Questions whose best chunk was below min_score"

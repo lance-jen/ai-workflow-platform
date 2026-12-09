@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import openai
 from opentelemetry import metrics, trace
 from pgvector import Vector
@@ -161,6 +163,16 @@ class RagActivities:
         span = trace.get_current_span()
         span.set_attribute("rag.retrieval.hits", len(hits))
         span.set_attribute("rag.retrieval.top_score", hits[0].score if hits else 0.0)
+        # OpenInference RETRIEVER span: Phoenix shows the retrieved documents with their scores
+        # and its retrieval evaluators can read them.
+        span.set_attribute("openinference.span.kind", "RETRIEVER")
+        span.set_attribute("input.value", question)
+        for i, h in enumerate(hits):
+            prefix = f"retrieval.documents.{i}.document"
+            span.set_attribute(f"{prefix}.id", f"{h.path}#{h.heading}")
+            span.set_attribute(f"{prefix}.content", h.text)
+            span.set_attribute(f"{prefix}.score", h.score)
+            span.set_attribute(f"{prefix}.metadata", json.dumps({"path": h.path, "heading": h.heading}, ensure_ascii=False))
         return Retrieval(hits=hits)
 
     @activity.defn
@@ -184,6 +196,10 @@ class RagActivities:
                 raise ApplicationError(str(err), type="LLMRequestRejected", non_retryable=True)
             raise
         usage = resp.usage
+        span = trace.get_current_span()
+        span.set_attribute("openinference.span.kind", "CHAIN")
+        span.set_attribute("input.value", question)
+        span.set_attribute("output.value", resp.choices[0].message.content or "")
         return Generation(
             answer=(resp.choices[0].message.content or "").strip(),
             model=resp.model,

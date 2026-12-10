@@ -90,6 +90,25 @@ if [ "$c" = 200 ]; then ok "ai-platform: litellm reaches Ollama via service FQDN
 block ai-platform probe-litellm https://github.com                  "ai-platform: litellm cannot reach internet"
 block ai-platform probe-litellm http://1.1.1.1                      "ai-platform: litellm cannot reach raw IPs"
 
+echo "--- temporal isolation"
+TF=temporal-frontend.temporal.svc
+# Reached = anything but a timeout: a gRPC server keeps a telnet:// connection open (looks like a
+# drop), so send a TLS ClientHello instead; plaintext and mTLS servers both answer at once.
+tcp() { local rc=0; $K -n "$1" exec "$2" -- curl -sk -m 5 -o /dev/null https://$3 >/dev/null 2>&1 || rc=$?; [ "$rc" != 28 ]; }
+if tcp apps worker $TF:7233; then ok "temporal: labelled worker reaches the frontend"; else bad "temporal: labelled worker cannot reach the frontend"; fi
+if tcp apps plain $TF:7233; then bad "temporal: unlabelled pod in apps reached the frontend"; else ok "temporal: unlabelled pod in apps cannot reach the frontend"; fi
+if tcp observability outsider $TF:7233; then bad "temporal: pod in observability reached the frontend"; else ok "temporal: pod in observability cannot reach the frontend"; fi
+if tcp observability outsider temporal-history-headless.temporal.svc:7234; then bad "temporal: outside pod reached history"; else ok "temporal: outside pod cannot reach history"; fi
+# mTLS: reaching the port is not enough. A labelled pod without a client certificate must be
+# refused during the TLS handshake (TLS 1.3 "certificate required" alert).
+out=$($K -n apps exec worker -- curl -sS -k -m 5 https://$TF:7233 2>&1 || true)
+if echo "$out" | grep -qiE "certificate required|alert|handshake"; then ok "temporal: client without certificate refused by mTLS"
+else bad "temporal: client without certificate was not refused ($(echo "$out" | head -c 120))"; fi
+if $K -n apps get deploy rag-worker >/dev/null 2>&1; then
+  if $K -n apps logs deploy/rag-worker --since=24h 2>/dev/null | grep -q "worker started on task queue"; then
+    ok "temporal: rag-worker connected with its client certificate"; else bad "temporal: rag-worker has not connected"; fi
+fi
+
 echo "--- database isolation"
 PG=temporal-pg-rw.database.svc
 # curl telnet:// connects and returns at once on success; a dropped SYN times out (exit 28).

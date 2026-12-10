@@ -105,35 +105,18 @@ spec:
     - backendRefs:
         - { name: litellm, port: 4000 }
 ---
-# Temporal frontend gRPC for the CLI and SDKs on this Mac:
-#   temporal --address temporal-api.aiops.localhost:443 --tls --tls-ca-path ~/.config/aiops-ca/ca.crt
-# The chart marks the gRPC port appProtocol "tcp", so Envoy would speak HTTP/1.1 to it; this
-# Service selects the same Pods and tells Envoy to use HTTP/2 cleartext.
-apiVersion: v1
-kind: Service
-metadata:
-  name: temporal-frontend-grpc
-  namespace: temporal
-spec:
-  selector:
-    app.kubernetes.io/component: frontend
-    app.kubernetes.io/instance: temporal
-    app.kubernetes.io/name: temporal
-  ports:
-    - name: grpc
-      port: 7233
-      targetPort: 7233
-      appProtocol: kubernetes.io/h2c
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: GRPCRoute
+# Temporal frontend gRPC for the CLI and SDKs on this Mac, TLS passed through to the frontend
+# (mTLS; client certificate from scripts/temporal-client-cert.sh):
+#   source scripts/temporal-env.sh && temporal workflow list
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
 metadata:
   name: temporal-api
   namespace: temporal
 spec:
   parentRefs:
-    - { name: aiops, namespace: gateway, sectionName: https }
+    - { name: aiops, namespace: gateway, sectionName: temporal-api }
   hostnames: ["temporal-api.aiops.localhost"]
   rules:
     - backendRefs:
-        - { name: temporal-frontend-grpc, port: 7233 }
+        - { name: temporal-frontend, port: 7233 }

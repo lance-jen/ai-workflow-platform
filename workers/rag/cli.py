@@ -28,7 +28,7 @@ from temporalio.service import TLSConfig
 from . import TASK_QUEUE
 from .models import AskInput, IngestInput, PruneInput
 from .selection import select
-from .workflows import AskWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
+from .workflows import AskWorkflow, BackfillLexicalWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
 
 
 async def connect() -> Client:
@@ -89,16 +89,23 @@ async def ingest(root: Path, prefix: str, concurrency: int, dry_run: bool, prune
     print(json.dumps({"files": len(files), "excluded": len(sel.excluded), "removed": len(removed), **totals}))
 
 
-async def ask(question: str, top_k: int, min_score: float) -> None:
+async def ask(question: str, top_k: int, min_score: float, hybrid: bool) -> None:
     client = await connect()
     r = await client.execute_workflow(
-        AskWorkflow.run, AskInput(question, top_k, min_score),
+        AskWorkflow.run, AskInput(question, top_k, min_score, hybrid=hybrid),
         id=f"ask-{uuid.uuid4()}", task_queue=TASK_QUEUE,
     )
     print(r.answer, "\n")
     for s in r.sources:
         print(f"[{s.ref}] {s.path} > {s.heading}  ({s.score})")
     print(json.dumps({k: v for k, v in asdict(r).items() if k not in ("answer", "sources")}))
+
+
+async def backfill_lexical() -> None:
+    client = await connect()
+    n = await client.execute_workflow(
+        BackfillLexicalWorkflow.run, 500, id="backfill-lexical", task_queue=TASK_QUEUE)
+    print(json.dumps({"chunks_updated": n}))
 
 
 def main() -> None:
@@ -115,11 +122,15 @@ def main() -> None:
     a.add_argument("question")
     a.add_argument("--top-k", type=int, default=6)
     a.add_argument("--min-score", type=float, default=0.55)
+    a.add_argument("--hybrid", action="store_true", help="vector + BM25 fused by RRF")
+    sub.add_parser("backfill-lexical", help="build the lexical index for chunks ingested earlier")
     args = ap.parse_args()
     if args.cmd == "ingest":
         asyncio.run(ingest(args.root.expanduser(), args.prefix, args.concurrency, args.dry_run, args.prune))
+    elif args.cmd == "backfill-lexical":
+        asyncio.run(backfill_lexical())
     else:
-        asyncio.run(ask(args.question, args.top_k, args.min_score))
+        asyncio.run(ask(args.question, args.top_k, args.min_score, args.hybrid))
 
 
 if __name__ == "__main__":

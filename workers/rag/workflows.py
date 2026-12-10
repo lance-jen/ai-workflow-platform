@@ -72,11 +72,15 @@ class AskWorkflow:
         self._stage = "retrieving"
         retrieval = await workflow.execute_activity_method(
             RagActivities.retrieve,
-            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost],
+            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost, inp.hybrid],
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=LLM_RETRY,
         )
-        hits = [h for h in retrieval.hits if h.score >= inp.min_score]
+        if inp.hybrid:
+            # Gate on the best vector score; lexical matches may rank below it and still count.
+            hits = retrieval.hits if retrieval.best_score >= inp.min_score else []
+        else:
+            hits = [h for h in retrieval.hits if h.score >= inp.min_score]
         if not hits:
             self._stage = "done"
             return AskResult(answer=NOT_FOUND, grounded=False)
@@ -100,3 +104,22 @@ class AskWorkflow:
             input_tokens=gen.input_tokens,
             output_tokens=gen.output_tokens,
         )
+
+
+@workflow.defn
+class BackfillLexicalWorkflow:
+    """One-off: fill the lexical index for chunks ingested before hybrid retrieval."""
+
+    @workflow.run
+    async def run(self, batch: int = 500) -> int:
+        total = 0
+        while True:
+            n = await workflow.execute_activity_method(
+                RagActivities.backfill_lexical, batch,
+                start_to_close_timeout=timedelta(minutes=5),
+                heartbeat_timeout=timedelta(minutes=2),
+                retry_policy=LLM_RETRY,
+            )
+            total += n
+            if n < batch:
+                return total

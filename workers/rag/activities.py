@@ -13,7 +13,8 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from .chunking import chunk_markdown, embedding_text
-from .rerank import rerank
+from . import lexical
+from .rerank import diversify, rerank
 from .models import Generation, Hit, IngestInput, IngestResult, PruneInput, PruneResult, Retrieval
 from .selection import find_secrets
 
@@ -39,6 +40,10 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw
     ON chunks USING hnsw (embedding vector_cosine_ops);
+-- Hybrid retrieval (rag/lexical.py): distinct tokens per chunk, GIN-indexed for `&&` / `@>`.
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS lex text[];
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS lex_len integer;
+CREATE INDEX IF NOT EXISTS chunks_lex_gin ON chunks USING gin (lex);
 """
 
 SYSTEM_PROMPT = """你是學習筆記助理。只根據 <context> 裡的筆記片段回答，使用繁體中文，技術名詞保留英文。
@@ -120,10 +125,12 @@ class RagActivities:
             await conn.execute("DELETE FROM chunks WHERE path = %s", (inp.path,))
             async with conn.cursor() as cur:
                 await cur.executemany(
-                    "INSERT INTO chunks (path, idx, heading, content, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s)",
+                    "INSERT INTO chunks (path, idx, heading, content, embedding, lex, lex_len) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
                     [
-                        (inp.path, c.index, c.heading, c.text, Vector(v))
+                        (inp.path, c.index, c.heading, c.text, Vector(v),
+                         lexical.lexemes(f"{c.heading}\n{c.text}"),
+                         len(lexical.tokens(f"{c.heading}\n{c.text}")))
                         for c, v in zip(chunks, vectors, strict=True)
                     ],
                 )
@@ -146,10 +153,56 @@ class RagActivities:
         return PruneResult(removed=removed)
 
     @activity.defn
+    async def backfill_lexical(self, batch: int) -> int:
+        """Fill `lex` for chunks ingested before hybrid retrieval existed; returns rows updated."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT path, idx, heading, content FROM chunks WHERE lex IS NULL LIMIT %s "
+                "FOR UPDATE SKIP LOCKED", (batch,))
+            rows = await cur.fetchall()
+            async with conn.cursor() as c:
+                await c.executemany(
+                    "UPDATE chunks SET lex = %s, lex_len = %s WHERE path = %s AND idx = %s",
+                    [(lexical.lexemes(f"{h}\n{t}"), len(lexical.tokens(f"{h}\n{t}")), p, i)
+                     for p, i, h, t in rows])
+        activity.heartbeat(len(rows))
+        return len(rows)
+
+    async def _lexical_ranking(self, conn, question: str, q: Vector, limit: int) -> list[tuple]:
+        """BM25 ranking of chunks for the question's rare terms: [(path, idx, heading, content, cosine)]."""
+        terms = sorted(set(lexical.tokens(question)))
+        if not terms:
+            return []
+        cur = await conn.execute("SELECT count(*), coalesce(avg(lex_len), 1) FROM chunks WHERE lex IS NOT NULL")
+        n, avgdl = await cur.fetchone()
+        cur = await conn.execute(
+            "SELECT t, (SELECT count(*) FROM chunks WHERE lex @> ARRAY[t]) FROM unnest(%s::text[]) AS t",
+            (terms,))
+        df = {t: int(d) for t, d in await cur.fetchall()}
+        query = lexical.select_query_terms(df, n)
+        if not query:
+            return []
+        # Candidate set: IDF-weighted term presence in SQL (GIN index), then exact BM25 here.
+        weights = [lexical.idf(df[t], n) for t in query]
+        cur = await conn.execute(
+            """SELECT path, idx, heading, content, 1 - (embedding <=> %s) AS cosine,
+                      (SELECT sum(w) FROM unnest(%s::text[], %s::float8[]) AS qt(t, w) WHERE qt.t = ANY(lex)) AS s
+               FROM chunks WHERE lex && %s::text[] ORDER BY s DESC LIMIT %s""",
+            (q, query, weights, query, limit * 4))
+        rows = await cur.fetchall()
+        scored = sorted(rows, key=lambda r: -lexical.bm25(query, f"{r[2]}\n{r[3]}", df, n, float(avgdl)))
+        span = trace.get_current_span()
+        span.set_attribute("rag.retrieval.lexical_terms", query)
+        return [r[:5] for r in scored[:limit]]
+
+    @activity.defn
     async def retrieve(self, question: str, top_k: int, min_score: float,
-                       max_per_file: int = 0, keyword_boost: float = 0.0) -> Retrieval:
+                       max_per_file: int = 0, keyword_boost: float = 0.0,
+                       hybrid: bool = False) -> Retrieval:
         [qvec] = await self._embed([question])
         q = Vector(qvec)
+        if hybrid:
+            return await self._retrieve_hybrid(question, q, top_k, min_score, max_per_file)
         # Over-fetch when reranking so the per-file cap and keyword bonus have candidates to use.
         fetch = top_k * 5 if (max_per_file > 0 or keyword_boost > 0) else top_k
         async with self.pool.connection() as conn:
@@ -163,15 +216,43 @@ class RagActivities:
         # The refusal gate and the metrics use the best raw cosine score, never the boosted rank.
         best = candidates[0].score if candidates else 0.0
         hits = rerank(question, candidates, top_k, max_per_file, keyword_boost)
-        if candidates:
+        return self._record(question, hits, best, min_score, max_per_file, keyword_boost, False)
+
+    async def _retrieve_hybrid(self, question: str, q: Vector, top_k: int, min_score: float,
+                               max_per_file: int) -> Retrieval:
+        pool_size = max(top_k * 5, 30)
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """SELECT path, idx, heading, content, 1 - (embedding <=> %s) AS score
+                   FROM chunks ORDER BY embedding <=> %s LIMIT %s""", (q, q, pool_size))
+            vec = await cur.fetchall()
+            lex = await self._lexical_ranking(conn, question, q, pool_size)
+        rows = {(r[0], r[1]): r for r in vec + lex}
+        fused = lexical.rrf([[(r[0], r[1]) for r in vec], [(r[0], r[1]) for r in lex]])
+        ranked = [Hit(path=rows[k][0], heading=rows[k][2], text=rows[k][3], score=float(rows[k][4]))
+                  for k in fused]
+        hits = diversify(ranked, top_k, max_per_file)
+        # The refusal gate keeps using the best vector (cosine) score: lexical matches alone
+        # never turn an off-topic question into an answer.
+        best = float(vec[0][4]) if vec else 0.0
+        return self._record(question, hits, best, min_score, max_per_file, 0.0, True,
+                            lexical_only=sum(1 for h in hits if (h.path, h.heading, h.text) not in
+                                             {(r[0], r[2], r[3]) for r in vec[:top_k]}))
+
+    def _record(self, question: str, hits: list[Hit], best: float, min_score: float,
+                max_per_file: int, keyword_boost: float, hybrid: bool,
+                lexical_only: int = 0) -> Retrieval:
+        if hits:
             _top_score.record(best)
-        if not candidates or best < min_score:
+        if not hits or best < min_score:
             _empty.add(1)  # recorded here, not in the workflow: workflow code replays
         span = trace.get_current_span()
         span.set_attribute("rag.retrieval.hits", len(hits))
         span.set_attribute("rag.retrieval.top_score", best)
         span.set_attribute("rag.retrieval.max_per_file", max_per_file)
         span.set_attribute("rag.retrieval.keyword_boost", keyword_boost)
+        span.set_attribute("rag.retrieval.hybrid", hybrid)
+        span.set_attribute("rag.retrieval.new_from_lexical", lexical_only)
         # OpenInference RETRIEVER span: Phoenix shows the retrieved documents with their scores
         # and its retrieval evaluators can read them.
         span.set_attribute("openinference.span.kind", "RETRIEVER")
@@ -182,7 +263,7 @@ class RagActivities:
             span.set_attribute(f"{prefix}.content", h.text)
             span.set_attribute(f"{prefix}.score", h.score)
             span.set_attribute(f"{prefix}.metadata", json.dumps({"path": h.path, "heading": h.heading}, ensure_ascii=False))
-        return Retrieval(hits=hits)
+        return Retrieval(hits=hits, best_score=best)
 
     @activity.defn
     async def generate(self, question: str, hits: list[Hit]) -> Generation:

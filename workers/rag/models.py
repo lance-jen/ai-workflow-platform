@@ -31,6 +31,8 @@ class AskInput:
     # file (0 = no cap), and a lexical bonus for product/API names in the question (0 = off).
     max_per_file: int = 0
     keyword_boost: float = 0.0
+    # Hybrid retrieval: vector + BM25 over CJK bigrams / Latin words, fused by RRF (rag/lexical.py).
+    hybrid: bool = False
 
 
 @dataclass
@@ -44,6 +46,7 @@ class Hit:
 @dataclass
 class Retrieval:
     hits: list[Hit] = field(default_factory=list)
+    best_score: float = 0.0  # best vector (cosine) score: the refusal gate
 
 
 @dataclass

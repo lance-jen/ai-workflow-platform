@@ -25,7 +25,7 @@ spec:
       terminationGracePeriodSeconds: 60   # let in-flight activities finish
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.7     # built locally, loaded with `kind load` (scripts/build-workers.sh)
+          image: aiops/rag-worker:0.1.8     # built locally, loaded with `kind load` (scripts/build-workers.sh)
           imagePullPolicy: IfNotPresent
           ports:
             - {name: metrics, containerPort: 9090}

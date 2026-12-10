@@ -117,12 +117,13 @@ def get_or_create_dataset(client: Client, examples: list[dict]):
         )
 
 
-def make_task(top_k: int, min_score: float, max_per_file: int, keyword_boost: float):
+def make_task(top_k: int, min_score: float, max_per_file: int, keyword_boost: float, hybrid: bool):
     async def ask(question: str) -> dict:
         client = await connect()
         r = await client.execute_workflow(
             AskWorkflow.run,
-            AskInput(question, top_k, min_score, max_per_file=max_per_file, keyword_boost=keyword_boost),
+            AskInput(question, top_k, min_score, max_per_file=max_per_file, keyword_boost=keyword_boost,
+                     hybrid=hybrid),
             id=f"eval-{uuid.uuid4()}", task_queue=TASK_QUEUE)
         return {"answer": r.answer, "grounded": r.grounded,
                 "sources": [s.path for s in r.sources], "scores": [s.score for s in r.sources],
@@ -205,6 +206,7 @@ def main() -> None:
     ap.add_argument("--min-score", type=float, default=0.55)
     ap.add_argument("--max-per-file", type=int, default=0, help="0 = no per-file cap")
     ap.add_argument("--keyword-boost", type=float, default=0.0)
+    ap.add_argument("--hybrid", action="store_true", help="vector + BM25 fused by RRF")
     ap.add_argument("--dry-run", type=int, default=0, help="run N examples without logging")
     ap.add_argument("--name", default="")
     args = ap.parse_args()
@@ -216,11 +218,12 @@ def main() -> None:
     print(f"dataset {dataset.name}: {len(examples)} examples")
     client.experiments.run_experiment(
         dataset=dataset,
-        task=make_task(args.top_k, args.min_score, args.max_per_file, args.keyword_boost),
+        task=make_task(args.top_k, args.min_score, args.max_per_file, args.keyword_boost, args.hybrid),
         evaluators=EVALUATORS,
         experiment_name=args.name or f"top_k={args.top_k} min_score={args.min_score}",
         experiment_metadata={"top_k": args.top_k, "min_score": args.min_score,
-                             "max_per_file": args.max_per_file, "keyword_boost": args.keyword_boost, "model": "qwen3-8b",
+                             "max_per_file": args.max_per_file, "keyword_boost": args.keyword_boost,
+                             "hybrid": args.hybrid, "model": "qwen3-8b",
                              "embedding": "bge-m3"},
         dry_run=args.dry_run or False,
         timeout=400,

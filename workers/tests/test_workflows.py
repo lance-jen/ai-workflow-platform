@@ -18,12 +18,12 @@ calls: list[str] = []
 def stubs(top_score: float, reject: bool = False):
     @activity.defn(name="retrieve")
     async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
-                       keyword_boost: float = 0.0) -> Retrieval:
+                       keyword_boost: float = 0.0, hybrid: bool = False) -> Retrieval:
         calls.append("retrieve")
         return Retrieval(hits=[
             Hit("a.md", "A", "alpha", top_score),
             Hit("b.md", "B", "beta", top_score - 0.45),
-        ])
+        ], best_score=top_score)
 
     @activity.defn(name="generate")
     async def generate(question: str, hits: list[Hit]) -> Generation:
@@ -62,6 +62,17 @@ async def test_only_hits_above_threshold_are_cited(env):
     assert r.grounded and r.answer == "answer from 1 [1]"
     assert [s.path for s in r.sources] == ["a.md"]
     assert calls == ["retrieve", "generate"]
+
+
+async def test_hybrid_keeps_lexical_hits_below_threshold_when_gate_passes(env):
+    r = await run(env, AskInput("q", min_score=0.5, hybrid=True), stubs(0.85))
+    assert r.grounded and r.answer == "answer from 2 [1]"   # b.md (0.40) came from the lexical side
+    assert [s.path for s in r.sources] == ["a.md", "b.md"]
+
+
+async def test_hybrid_gate_still_refuses_on_low_vector_score(env):
+    r = await run(env, AskInput("q", min_score=0.9, hybrid=True), stubs(0.6))
+    assert r.answer == NOT_FOUND and calls == ["retrieve"]
 
 
 async def test_budget_rejection_is_not_retried(env):

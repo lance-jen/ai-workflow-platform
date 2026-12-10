@@ -55,46 +55,56 @@ The first real workload is a **study-notes RAG assistant**:
 
 ```mermaid
 flowchart LR
-  subgraph laptop["筆電 Laptop (macOS)"]
-    user(["使用者 / CLI<br/>User / CLI"])
-    edge["aiops-edge<br/>127.0.0.1:443"]
-    tunnel["SSH tunnel<br/>127.0.0.1:11434"]
-    subgraph kind["kind cluster 'aiops' (Cilium, no kube-proxy)"]
-      gw["Cilium Gateway (Envoy)<br/>*.aiops.localhost TLS"]
-      subgraph temporalns["temporal"]
-        tsrv["Temporal Server"]
+  subgraph LAPTOP["Laptop - macOS"]
+    U(["User / CLI"])
+    EDGE["aiops-edge<br/>127.0.0.1:443"]
+    TUN["SSH tunnel<br/>127.0.0.1:11434"]
+    subgraph KIND["kind cluster aiops - Cilium, no kube-proxy"]
+      GW["Cilium Gateway - Envoy<br/>TLS for every aiops.localhost host"]
+      subgraph NS_T["namespace temporal"]
+        TS["Temporal Server"]
       end
-      subgraph apps["apps"]
-        rag["rag-worker<br/>(Temporal worker, Python)"]
+      subgraph NS_A["namespace apps"]
+        RAG["rag-worker<br/>Temporal worker, Python"]
       end
-      subgraph aip["ai-platform"]
-        litellm["LiteLLM<br/>virtual keys · budget · rpm"]
-        ollsvc["Service 'ollama'<br/>(ExternalName)"]
+      subgraph NS_AI["namespace ai-platform"]
+        LLM["LiteLLM<br/>virtual keys, budget, rpm"]
+        OSVC["Service ollama<br/>ExternalName"]
       end
-      subgraph db["database"]
-        pg[("CloudNativePG<br/>Temporal DB + rag (pgvector)")]
+      subgraph NS_DB["namespace database"]
+        PG[("CloudNativePG<br/>Temporal DB and rag with pgvector")]
       end
-      subgraph obs["observability"]
-        otel["OTel Collector"]
-        prom["Prometheus / Grafana"]
-        loki["Loki"]
-        phx["Phoenix<br/>traces · datasets · experiments"]
+      subgraph NS_O["namespace observability"]
+        OTEL["OTel Collector"]
+        PROM["Prometheus and Grafana"]
+        LOKI["Loki"]
+        PHX["Phoenix<br/>traces, datasets, experiments"]
       end
-      argocd["Argo CD<br/>app-of-apps"]
+      ARGO["Argo CD<br/>app-of-apps"]
     end
   end
-  mini["Mac mini (M4)<br/>Ollama: qwen3:8b, bge-m3"]
-  gh[("GitHub repo<br/>source of truth")]
+  MINI["Mac mini M4<br/>Ollama: qwen3 8b, bge-m3"]
+  GH[("GitHub repo<br/>source of truth")]
 
-  user -->|"HTTPS / gRPC"| edge --> gw
-  gw --> tsrv & litellm & phx & prom & argocd
-  tsrv <--> rag
-  rag -->|"embed / chat"| litellm --> ollsvc --> tunnel -->|SSH| mini
-  rag -->|"SQL (TLS)"| pg
-  tsrv --> pg
-  rag -->|"OTLP traces + metrics"| otel --> prom & phx
-  litellm -->|OTLP| otel
-  argocd -->|pull| gh
+  U -->|HTTPS and gRPC| EDGE
+  EDGE --> GW
+  GW --> TS
+  GW --> LLM
+  GW --> PHX
+  GW --> PROM
+  GW --> ARGO
+  TS <--> RAG
+  RAG -->|embed and chat| LLM
+  LLM --> OSVC
+  OSVC --> TUN
+  TUN -->|SSH| MINI
+  RAG -->|SQL over TLS| PG
+  TS --> PG
+  RAG -->|OTLP traces and metrics| OTEL
+  LLM -->|OTLP| OTEL
+  OTEL --> PROM
+  OTEL --> PHX
+  ARGO -->|pull| GH
 ```
 
 **中文**
@@ -149,13 +159,15 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  notes["Git repo of notes<br/>git ls-files *.md"] --> sel{"selection<br/>.ragignore · size ≤ 400 KB<br/>secret scan"}
-  sel -->|excluded| skip["EXCLUDE (reason printed)"]
-  sel -->|ok| wf["IngestDocumentWorkflow<br/>(one per file, concurrency 4)"]
-  wf --> hash{"content hash<br/>unchanged?"}
-  hash -->|yes| done["skip"]
-  hash -->|no| chunk["heading-aware chunking<br/>≤ 1200 chars, overlap 150"] --> emb["embed in batches of 16<br/>(heartbeat)"] --> up[("upsert documents<br/>replace chunks")]
-  notes -.->|"files deleted"| prune["PruneDocumentsWorkflow"]
+  NOTES["Git repo of notes<br/>git ls-files, Markdown only"] --> SEL{"selection:<br/>.ragignore, max 400 KB,<br/>secret scan"}
+  SEL -->|excluded| SKIP["EXCLUDE, reason printed"]
+  SEL -->|ok| WF["IngestDocumentWorkflow<br/>one per file, concurrency 4"]
+  WF --> SAME{"content hash<br/>unchanged?"}
+  SAME -->|yes| NOOP["skip"]
+  SAME -->|no| CHUNK["heading-aware chunking<br/>max 1200 chars, overlap 150"]
+  CHUNK --> EMB["embed in batches of 16<br/>with heartbeat"]
+  EMB --> UP[("upsert documents<br/>replace chunks")]
+  NOTES -.->|files deleted| PRUNE["PruneDocumentsWorkflow"]
 ```
 
 ### 2.4 GitOps 部署順序 · GitOps sync waves

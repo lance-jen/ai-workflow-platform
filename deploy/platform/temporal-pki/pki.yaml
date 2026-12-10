@@ -1,0 +1,107 @@
+# Private PKI for Temporal mTLS (docs/security.md, "Temporal").
+# One CA, issued by cert-manager, signs every certificate below. The Temporal frontend only
+# accepts clients that present a certificate from this CA, so a Pod that can reach port 7233
+# still cannot poll a task queue unless it was given a client certificate here.
+# cert-manager renews each certificate before it expires (default 90 days, renew at 2/3).
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: temporal-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: aiops-temporal-ca
+  secretName: temporal-ca
+  duration: 87600h          # 10 years: a lab root; leaf certificates are short-lived
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: selfsigned }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: temporal-ca
+spec:
+  ca:
+    secretName: temporal-ca   # read from the cert-manager namespace
+---
+# Server <-> server traffic inside Temporal (frontend, history, matching, worker). Also the
+# client certificate those services present to the frontend.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: temporal-internode
+  namespace: temporal
+spec:
+  secretName: temporal-internode-tls
+  commonName: temporal-internode
+  dnsNames: [temporal-internode.temporal.svc]
+  usages: [server auth, client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
+# The frontend: in-cluster name for workers, and temporal-api.aiops.localhost for the CLI on
+# this Mac (the Gateway passes TLS through, so the CLI checks this certificate itself).
+# The chart's own CLI pods (admintools, namespace job) present it as their client certificate.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: temporal-frontend
+  namespace: temporal
+spec:
+  secretName: temporal-frontend-tls
+  commonName: temporal-frontend
+  dnsNames:
+    - temporal-frontend
+    - temporal-frontend.temporal.svc
+    - temporal-frontend.temporal.svc.cluster.local
+    - temporal-api.aiops.localhost
+  usages: [server auth, client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
+# Temporal Web UI -> frontend.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: temporal-web-client
+  namespace: temporal
+spec:
+  secretName: temporal-web-client-tls
+  commonName: temporal-web
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
+# The RAG worker's identity. The secret lives next to the worker in `apps`.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rag-worker-temporal-client
+  namespace: apps
+spec:
+  secretName: rag-worker-temporal-client-tls
+  commonName: rag-worker
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
+# The CLI, ingest and eval scripts on this Mac. scripts/temporal-client-cert.sh copies it to
+# ~/.config/aiops-ca/temporal/ (mode 600).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: local-cli
+  namespace: temporal
+spec:
+  secretName: temporal-local-cli-tls
+  commonName: local-cli
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }

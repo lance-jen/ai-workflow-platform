@@ -1,14 +1,16 @@
 # AI Workflow Platform
 
+> 中英對照的專案介紹、使用說明與架構圖 · Bilingual overview, user guide and architecture diagrams: [docs/overview.md](docs/overview.md)
+
 A local, GitOps-managed platform for durable AI workflows, built entirely on a laptop:
 
 - **Temporal** for durable execution: retries, timeouts, human-in-the-loop approval, full history
 - **Kubernetes (kind) + Argo CD** for GitOps delivery
-- **Ollama** (native on macOS, Metal GPU) behind a **LiteLLM** gateway, so swapping in Amazon Bedrock is a config change
+- **Ollama** (on a second Mac, reached over an SSH tunnel) behind a **LiteLLM** gateway, so swapping in Amazon Bedrock is a config change
 - **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Loki and Phoenix for AI observability, sized to a 24 GB laptop ([docs/capacity.md](docs/capacity.md))
 - **Defense in depth**: audit logging, Cilium network policy and WireGuard, Pod Security Admission, ValidatingAdmissionPolicy, Falco, Sealed Secrets, least-privilege agent RBAC, OWASP LLM Top 10 mitigations. See [docs/security.md](docs/security.md)
 
-> Status: cluster baseline (Cilium, Argo CD, security controls) runs and is verified; workloads are next. See [docs/roadmap.md](docs/roadmap.md).
+> Status: platform, observability, LiteLLM and the study-notes RAG assistant (with an evaluation set) run and are verified; the alert-triage agent is next. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Architecture
 

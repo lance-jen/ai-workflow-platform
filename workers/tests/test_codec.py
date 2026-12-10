@@ -74,3 +74,28 @@ def test_codec_server_decode_matches():
     body = json_format.MessageToJson(Payloads(payloads=enc)).encode()
     out = json_format.Parse(transform(codec, "/decode", body), Payloads())
     assert list(out.payloads) == [plain("hello")]
+
+
+def test_codec_server_http_query_string_and_cors():
+    import asyncio
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from rag.codec_server import ALLOWED_ORIGIN, make_handler
+
+    codec = EncryptionCodec(parse_keys(f"k1:{K1}"))
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(codec))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        enc = asyncio.run(codec.encode([plain("hi")]))
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{srv.server_port}/decode?preserveStorageRefs=true",
+            data=json_format.MessageToJson(Payloads(payloads=enc)).encode(),
+            headers={"Origin": ALLOWED_ORIGIN, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req) as r:
+            assert r.headers["Access-Control-Allow-Origin"] == ALLOWED_ORIGIN
+            out = json_format.Parse(r.read(), Payloads())
+        assert list(out.payloads) == [plain("hi")]
+    finally:
+        srv.shutdown()

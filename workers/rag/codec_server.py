@@ -13,6 +13,7 @@ import json
 import logging
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 from google.protobuf import json_format
 from temporalio.api.common.v1 import Payloads
@@ -46,17 +47,18 @@ def make_handler(codec: EncryptionCodec):
             self.end_headers()
 
         def do_GET(self) -> None:
-            self.send_response(200 if self.path == "/healthz" else 404)
+            self.send_response(200 if urlsplit(self.path).path == "/healthz" else 404)
             self.end_headers()
 
         def do_POST(self) -> None:
-            if self.path not in ("/decode", "/encode"):
+            path = urlsplit(self.path).path   # the UI adds ?preserveStorageRefs=true
+            if path not in ("/decode", "/encode"):
                 self.send_response(404)
                 self.end_headers()
                 return
             try:
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                out = transform(codec, self.path, body)
+                out = transform(codec, path, body)
                 code = 200
             except Exception as e:  # never echo payload content into logs
                 log.warning("codec %s failed: %s", self.path, type(e).__name__)

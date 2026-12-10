@@ -21,7 +21,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: codec
-          image: aiops/rag-worker:0.1.9     # same image as the worker, different entrypoint
+          image: aiops/rag-worker:0.1.10     # same image as the worker, different entrypoint
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "rag.codec_server"]
           ports:

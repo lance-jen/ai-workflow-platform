@@ -53,6 +53,9 @@ The first real workload is a **study-notes RAG assistant**:
 
 ### 2.1 系統全貌 · System overview
 
+> 完整五張架構圖（含安全分層、Temporal mTLS 與 payload 加密、可觀測性、GitOps）見 [architecture.md](architecture.md)。
+> All five architecture diagrams (security layers, Temporal mTLS and payload encryption, observability, GitOps) are in [architecture.md](architecture.md).
+
 ```mermaid
 flowchart LR
   subgraph LAPTOP["Laptop - macOS"]

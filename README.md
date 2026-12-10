@@ -19,8 +19,8 @@ A local, GitOps-managed platform for durable AI workflows, built entirely on a l
 
 ## 架構 · Architecture
 
-架構圖（系統全貌、問答流程、匯入流程）和 GitOps sync wave 見 [docs/overview.md](docs/overview.md)。
-Diagrams (system overview, ask flow, ingest flow) and the GitOps sync waves are in [docs/overview.md](docs/overview.md).
+架構圖見 [docs/architecture.md](docs/architecture.md)（系統全貌、安全分層、Temporal 信任鏈、可觀測性、GitOps 交付）；問答與匯入流程見 [docs/overview.md](docs/overview.md)。
+Architecture diagrams are in [docs/architecture.md](docs/architecture.md) (system overview, security layers, Temporal trust chain, observability, GitOps delivery); the ask and ingest flows are in [docs/overview.md](docs/overview.md).
 
 ```
 bootstrap.sh  kind（無 kindnet、無 kube-proxy · no kindnet, no kube-proxy）-> audit log -> Cilium -> namespaces (PSA) -> Argo CD

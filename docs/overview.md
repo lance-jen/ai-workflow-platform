@@ -291,7 +291,7 @@ flowchart LR
 | Phoenix | https://phoenix.aiops.localhost |
 | LiteLLM（admin UI at `/ui`） | https://litellm.aiops.localhost |
 | Temporal UI | https://temporal.aiops.localhost |
-| Temporal gRPC | `temporal-api.aiops.localhost:443` |
+| Temporal gRPC（mTLS） | `temporal-api.localhost:443` |
 | Prometheus / Alertmanager / Hubble | https://prometheus.aiops.localhost · https://alertmanager.aiops.localhost · https://hubble.aiops.localhost |
 
 **中文：** 帳號密碼都存在 Kubernetes Secret 裡，取得方式見 [access.md](access.md)，本文件不列出任何密碼。

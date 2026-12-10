@@ -65,12 +65,12 @@ uv run python -m rag.cli ask "etcd 要怎麼備份和還原？"
 `--no-prune` skips this. The workflow refuses an empty keep list, so a wrong path cannot wipe the index.
 
 **連線與重跑：**
-- CLI 經 Gateway 連到 Temporal（`temporal-api.aiops.localhost:443`，本機 CA）。
+- CLI 經 Gateway 連到 Temporal（`temporal-api.localhost:443`，TLS passthrough，mTLS client 憑證由 `scripts/temporal-client-cert.sh` 匯出）。輸入和結果在 Temporal 裡是 AES-GCM 密文，CLI 用同一支腳本匯出的金鑰解密。
 - 每次執行都會出現在 Temporal UI（https://temporal.aiops.localhost ），workflow id 是 `ingest-<path>` 和 `ask-<uuid>`。
 - 重跑匯入時，SHA-256 沒變的檔案會略過。
 
 **Connection and re-runs:**
-- The CLI connects to Temporal through the Gateway (`temporal-api.aiops.localhost:443`, local CA).
+- The CLI connects to Temporal through the Gateway (`temporal-api.localhost:443`, TLS passthrough, mTLS client certificate exported by `scripts/temporal-client-cert.sh`). Inputs and results are AES-GCM ciphertext inside Temporal; the CLI decrypts with the key the same script exports.
 - Each run shows up in the Temporal UI (https://temporal.aiops.localhost); workflow ids are `ingest-<path>` and `ask-<uuid>`.
 - Re-running ingest skips files whose SHA-256 has not changed.
 

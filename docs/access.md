@@ -18,7 +18,8 @@ One HTTPS entry point, no `kubectl port-forward`:
 | Phoenix（LLM trace、playground、AI 助理 · LLM traces, playground, AI assistant） | https://phoenix.aiops.localhost | `admin@localhost`；密碼是 `observability/phoenix-secret` 裡的 `PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD` · password: `PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD` in `observability/phoenix-secret`。見下方「Phoenix 模型」· See "Phoenix models" below |
 | LiteLLM（API + admin UI 在 `/ui` · at `/ui`） | https://litellm.aiops.localhost | master key: `kubectl -n ai-platform get secret litellm-secrets -o jsonpath='{.data.PROXY_MASTER_KEY}' \| base64 -d` |
 | Temporal UI | https://temporal.aiops.localhost | 無 · none |
-| Temporal gRPC（CLI、SDK · CLI, SDKs） | `temporal-api.aiops.localhost:443` | 無 · none；`temporal --address temporal-api.aiops.localhost:443 --tls --tls-ca-path ~/.config/aiops-ca/ca.crt` |
+| Temporal gRPC（CLI、SDK · CLI, SDKs） | `temporal-api.localhost:443`（TLS passthrough） | mTLS client 憑證 · client certificate：先跑 · first run `scripts/temporal-client-cert.sh`，再 · then `source scripts/temporal-env.sh && temporal workflow list` |
+| Temporal codec server（UI 解密 · UI decryption） | https://temporal-codec.aiops.localhost | 無；瀏覽器必須信任本機 CA · none; the browser must trust the local CA |
 | Prometheus | https://prometheus.aiops.localhost | 無 · none |
 | Alertmanager | https://alertmanager.aiops.localhost | 無 · none |
 | Hubble UI（網路流量 · network flows） | https://hubble.aiops.localhost | 無 · none |

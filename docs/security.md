@@ -13,10 +13,11 @@ Defense in depth across four layers. Status: **done** = manifest in this repo an
   - 直接存取模型
   - 讀取 Secret
   - exec
+  - 沒有 worker 標籤或沒有 client 憑證就連 Temporal
 - **嘗試該被允許的操作。**
 - **最後檢查 audit log。**
 
-最近一次執行：24 通過，0 失敗（2026-12-07）。
+最近一次執行：43 通過，0 失敗（2026-12-10）。
 
 Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be denied:**
@@ -28,10 +29,11 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It:
   - direct model access
   - Secret reads
   - exec
+  - reaching Temporal without the worker label or a client certificate
 - **tries what should be allowed.**
 - **checks the audit log.**
 
-Last run: 24 passed, 0 failed (2026-12-07).
+Last run: 43 passed, 0 failed (2026-12-10).
 
 ## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
 
@@ -64,8 +66,9 @@ Last run: 24 passed, 0 failed (2026-12-07).
 
 | 控制項 · Control | 狀態 · Status |
 |---|---|
-| Worker 與 Temporal frontend 之間的 mTLS（由 cert-manager 簽發）<br/>mTLS between workers and the Temporal frontend (cert-manager issued) | planned |
-| 用自訂 Data Converter codec 加密 payload，讓 prompt 和模型輸出在 Postgres 中加密儲存；UI 搭配 codec server<br/>Payload encryption with a custom Data Converter codec, so prompts and model output are encrypted at rest in Postgres; codec server for the UI | planned (week 2) |
+| 網路層：`temporal` namespace 預設拒絕 ingress；只有 `apps` 中帶 `aiops/role: temporal-worker` 標籤的 Pod 能連 frontend 7233，其他 namespace 一律擋下（`security-baseline/netpol-temporal.yaml`）<br/>Network: default-deny ingress in `temporal`; only Pods labelled `aiops/role: temporal-worker` in `apps` reach the frontend on 7233, every other namespace is blocked (`security-baseline/netpol-temporal.yaml`) | done |
+| mTLS：cert-manager 簽發私有 CA 和憑證（internode、frontend、Web UI、rag-worker、本機 CLI），frontend `requireClientAuth`；沒有憑證的 client 在 TLS 握手就被拒。CLI 經 Gateway TLS passthrough（`temporal-api.localhost`）直接出示自己的憑證（`temporal-pki/`、`temporal/values.yaml`）<br/>mTLS: cert-manager issues a private CA and certificates (internode, frontend, Web UI, rag-worker, local CLI); the frontend sets `requireClientAuth`, so a client without a certificate is refused during the TLS handshake. The CLI presents its own certificate through Gateway TLS passthrough (`temporal-api.localhost`) (`temporal-pki/`, `temporal/values.yaml`) | done |
+| Payload 加密：AES-256-GCM codec（`workers/rag/codec.py`），key id 綁成 associated data，支援多把金鑰輪替；金鑰是 SealedSecret。Temporal 歷史和 Postgres 裡只有密文；Web UI 透過 codec server（`temporal-codec.aiops.localhost`，路由放在 `temporal` namespace，用 ReferenceGrant 指向 `apps` 的 Service）解密。模型、LiteLLM 和 Phoenix trace 那段仍是明文，見 LLM02<br/>Payload encryption: AES-256-GCM codec (`workers/rag/codec.py`), key id bound as associated data, multi-key rotation; the key is a SealedSecret. Temporal history and Postgres hold only ciphertext; the Web UI decrypts through the codec server (`temporal-codec.aiops.localhost`, route in the `temporal` namespace with a ReferenceGrant to the Service in `apps`). The model, LiteLLM and Phoenix traces still see plaintext, see LLM02 | done |
 | Workflow 歷史作為每個 agent 決策和人工核准的稽核紀錄<br/>Workflow history as the audit trail of every agent decision and human approval | planned (week 4) |
 
 ## 4. LLM 應用 · LLM application (OWASP Top 10 for LLM Applications 2025)

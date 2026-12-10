@@ -50,15 +50,16 @@ spec:
   ports:
     - {name: http, port: 8081, targetPort: http}
 ---
+# Workloads in `apps` may not attach routes to the Gateway (verify-security checks this). The
+# route lives in `temporal` (deploy/platform/gateway/routes.yaml); this grant lets it point at
+# this one Service and nothing else in the namespace.
 apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
+kind: ReferenceGrant
 metadata:
-  name: temporal-codec
+  name: temporal-codec-from-temporal
   namespace: apps
 spec:
-  parentRefs:
-    - { name: aiops, namespace: gateway, sectionName: https }
-  hostnames: ["temporal-codec.aiops.localhost"]
-  rules:
-    - backendRefs:
-        - { name: temporal-codec, port: 8081 }
+  from:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: temporal }
+  to:
+    - { group: "", kind: Service, name: temporal-codec }

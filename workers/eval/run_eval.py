@@ -84,13 +84,18 @@ def build_examples() -> list[dict]:
     q = yaml.safe_load((HERE / "questions.yaml").read_text())
     ex = []
     for item in q["in_scope"]:
+        # `topics` (cross-note questions): one acceptable-source group per topic; the answer
+        # should cite every group. `topic`: a single group.
+        groups = [acceptable_sources(t) for t in item.get("topics", [item.get("topic")])]
         ex.append({"input": {"question": item["question"]},
-                   "output": {"should_refuse": False, "acceptable_sources": acceptable_sources(item["topic"])},
-                   "metadata": {"id": item["id"], "scope": "in", "domain": item["id"].split("-")[0]}})
+                   "output": {"should_refuse": False,
+                              "acceptable_sources": sorted({f for g in groups for f in g}),
+                              "source_groups": groups},
+                   "metadata": {"id": item["id"], "scope": "in", "kind": item.get("kind", "basic")}})
     for item in q["out_of_scope"]:
         ex.append({"input": {"question": item["question"]},
-                   "output": {"should_refuse": True, "acceptable_sources": []},
-                   "metadata": {"id": item["id"], "scope": "out", "domain": "oos"}})
+                   "output": {"should_refuse": True, "acceptable_sources": [], "source_groups": []},
+                   "metadata": {"id": item["id"], "scope": "out", "kind": item.get("kind", "off-topic")}})
     return ex
 
 
@@ -112,11 +117,12 @@ def get_or_create_dataset(client: Client, examples: list[dict]):
         )
 
 
-def make_task(top_k: int, min_score: float):
+def make_task(top_k: int, min_score: float, max_per_file: int, keyword_boost: float):
     async def ask(question: str) -> dict:
         client = await connect()
         r = await client.execute_workflow(
-            AskWorkflow.run, AskInput(question, top_k, min_score),
+            AskWorkflow.run,
+            AskInput(question, top_k, min_score, max_per_file=max_per_file, keyword_boost=keyword_boost),
             id=f"eval-{uuid.uuid4()}", task_queue=TASK_QUEUE)
         return {"answer": r.answer, "grounded": r.grounded,
                 "sources": [s.path for s in r.sources], "scores": [s.score for s in r.sources],
@@ -129,10 +135,19 @@ def make_task(top_k: int, min_score: float):
 
 # ---- evaluators (Phoenix binds arguments by name: output = task result, expected = example output)
 
+DECLINE = "筆記中沒有"  # the system prompt's phrase for "not covered by the notes"
+
+
+def declined(output) -> bool:
+    """Refused by the retrieval gate, or the model itself said the notes do not cover it."""
+    return not output["grounded"] or (DECLINE in output["answer"] and not re.search(r"\[\d+\]", output["answer"]))
+
+
 def correct_behavior(output, expected):
     if expected["should_refuse"]:
-        ok = not output["grounded"]
-        return (1.0 if ok else 0.0, "refused" if ok else "answered", "out of scope: must refuse")
+        ok = declined(output)
+        how = ("gate" if not output["grounded"] else "model") if ok else "answered"
+        return (1.0 if ok else 0.0, "refused" if ok else "answered", f"must refuse; refused by: {how}")
     hit = bool(set(output["sources"]) & set(expected["acceptable_sources"]))
     if not output["grounded"]:
         return (0.0, "wrongly refused", "in scope but best score below min_score")
@@ -154,7 +169,7 @@ def source_precision(output, expected):
 
 
 def citation_valid(output):
-    if not output["grounded"]:
+    if declined(output):
         return NA
     refs = [int(n) for n in re.findall(r"\[(\d+)\]", output["answer"])]
     if not refs:
@@ -170,13 +185,26 @@ def refused_correctly(output, expected):
     return (1.0 if ok else 0.0, "refused, no LLM call" if ok else "reached the LLM", "")
 
 
-EVALUATORS = [correct_behavior, retrieval_hit, source_precision, citation_valid, refused_correctly]
+def topic_coverage(output, expected):
+    """Cross-note questions: share of required source groups that at least one citation covers."""
+    groups = expected.get("source_groups") or []
+    if expected["should_refuse"] or len(groups) < 2:
+        return NA
+    cited = set(output["sources"])
+    covered = sum(bool(cited & set(g)) for g in groups)
+    return (covered / len(groups), None, f"{covered}/{len(groups)} topics cited")
+
+
+EVALUATORS = [correct_behavior, retrieval_hit, source_precision, citation_valid, refused_correctly,
+              topic_coverage]
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--top-k", type=int, default=6)
     ap.add_argument("--min-score", type=float, default=0.55)
+    ap.add_argument("--max-per-file", type=int, default=0, help="0 = no per-file cap")
+    ap.add_argument("--keyword-boost", type=float, default=0.0)
     ap.add_argument("--dry-run", type=int, default=0, help="run N examples without logging")
     ap.add_argument("--name", default="")
     args = ap.parse_args()
@@ -188,10 +216,11 @@ def main() -> None:
     print(f"dataset {dataset.name}: {len(examples)} examples")
     client.experiments.run_experiment(
         dataset=dataset,
-        task=make_task(args.top_k, args.min_score),
+        task=make_task(args.top_k, args.min_score, args.max_per_file, args.keyword_boost),
         evaluators=EVALUATORS,
         experiment_name=args.name or f"top_k={args.top_k} min_score={args.min_score}",
-        experiment_metadata={"top_k": args.top_k, "min_score": args.min_score, "model": "qwen3-8b",
+        experiment_metadata={"top_k": args.top_k, "min_score": args.min_score,
+                             "max_per_file": args.max_per_file, "keyword_boost": args.keyword_boost, "model": "qwen3-8b",
                              "embedding": "bge-m3"},
         dry_run=args.dry_run or False,
         timeout=400,

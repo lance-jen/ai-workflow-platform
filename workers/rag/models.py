@@ -27,6 +27,10 @@ class AskInput:
     # without calling the LLM instead of letting it guess. Measured: on-topic 0.66-0.79,
     # off-topic about 0.50 (docs/rag.md).
     min_score: float = 0.55
+    # Reranking (rag/rerank.py), measured with eval/run_eval.py: at most this many chunks per
+    # file (0 = no cap), and a lexical bonus for product/API names in the question (0 = off).
+    max_per_file: int = 0
+    keyword_boost: float = 0.0
 
 
 @dataclass

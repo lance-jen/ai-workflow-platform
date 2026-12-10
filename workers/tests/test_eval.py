@@ -40,3 +40,20 @@ def test_citations():
     assert citation_valid(ans(["L/a.md"], text="x [1]"))[0] == 1.0
     assert citation_valid(ans(["L/a.md"], text="x [2]"))[0] == 0.0
     assert citation_valid(ans(["L/a.md"], text="no refs"))[1] == "no citation"
+
+
+def test_near_miss_refused_by_the_model_counts_as_refusal():
+    from eval.run_eval import correct_behavior as cb
+    said_no = ans(["L/x.md"], grounded=True, text="筆記中沒有這部分。", tokens=900)
+    assert cb(said_no, OUT)[0] == 1.0 and "model" in cb(said_no, OUT)[2]
+    assert refused_correctly(said_no, OUT)[0] == 0.0     # strict: it still cost an LLM call
+    assert citation_valid(said_no)[0] is None
+
+
+def test_topic_coverage_for_cross_note_questions():
+    from eval.run_eval import topic_coverage
+    exp = {"should_refuse": False, "acceptable_sources": ["L/a.md", "L/b.md"],
+           "source_groups": [["L/a.md"], ["L/b.md"]]}
+    assert topic_coverage(ans(["L/a.md"]), exp)[0] == 0.5
+    assert topic_coverage(ans(["L/a.md", "L/b.md"]), exp)[0] == 1.0
+    assert topic_coverage(ans(["L/a.md"]), IN)[0] is None  # single-topic question

@@ -13,6 +13,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from .chunking import chunk_markdown, embedding_text
+from .rerank import rerank
 from .models import Generation, Hit, IngestInput, IngestResult, PruneInput, PruneResult, Retrieval
 from .selection import find_secrets
 
@@ -145,24 +146,32 @@ class RagActivities:
         return PruneResult(removed=removed)
 
     @activity.defn
-    async def retrieve(self, question: str, top_k: int, min_score: float) -> Retrieval:
+    async def retrieve(self, question: str, top_k: int, min_score: float,
+                       max_per_file: int = 0, keyword_boost: float = 0.0) -> Retrieval:
         [qvec] = await self._embed([question])
         q = Vector(qvec)
+        # Over-fetch when reranking so the per-file cap and keyword bonus have candidates to use.
+        fetch = top_k * 5 if (max_per_file > 0 or keyword_boost > 0) else top_k
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 """SELECT path, heading, content, 1 - (embedding <=> %s) AS score
                    FROM chunks ORDER BY embedding <=> %s LIMIT %s""",
-                (q, q, top_k),
+                (q, q, fetch),
             )
             rows = await cur.fetchall()
-        hits = [Hit(path=r[0], heading=r[1], text=r[2], score=float(r[3])) for r in rows]
-        if hits:
-            _top_score.record(hits[0].score)
-        if not hits or hits[0].score < min_score:
+        candidates = [Hit(path=r[0], heading=r[1], text=r[2], score=float(r[3])) for r in rows]
+        # The refusal gate and the metrics use the best raw cosine score, never the boosted rank.
+        best = candidates[0].score if candidates else 0.0
+        hits = rerank(question, candidates, top_k, max_per_file, keyword_boost)
+        if candidates:
+            _top_score.record(best)
+        if not candidates or best < min_score:
             _empty.add(1)  # recorded here, not in the workflow: workflow code replays
         span = trace.get_current_span()
         span.set_attribute("rag.retrieval.hits", len(hits))
-        span.set_attribute("rag.retrieval.top_score", hits[0].score if hits else 0.0)
+        span.set_attribute("rag.retrieval.top_score", best)
+        span.set_attribute("rag.retrieval.max_per_file", max_per_file)
+        span.set_attribute("rag.retrieval.keyword_boost", keyword_boost)
         # OpenInference RETRIEVER span: Phoenix shows the retrieved documents with their scores
         # and its retrieval evaluators can read them.
         span.set_attribute("openinference.span.kind", "RETRIEVER")

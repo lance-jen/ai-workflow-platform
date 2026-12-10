@@ -73,6 +73,55 @@ in_scope:
   - id: ops-cache
     question: cache-aside 模式有什麼優缺點？快取一致性怎麼處理？
     topic: '(?i)cache-aside|快取|redis|caching'
+  # ---- harder cases (kind: paraphrase = no note keywords, english, cross = needs two notes)
+  - id: para-etcd
+    kind: paraphrase
+    question: 控制平面存放叢集狀態的那個鍵值資料庫壞掉了，要怎麼救回來？
+    topic: 'etcd.*(備份|backup|還原|restore)|(備份|backup).*etcd'
+  - id: para-netpol
+    kind: paraphrase
+    question: 怎麼讓某個 namespace 的 Pod 只接受特定 Pod 的連線，其他流量全部擋掉？
+    topic: 'NetworkPolicy'
+  - id: para-node-autoscale
+    kind: paraphrase
+    question: 資源不夠、Pod 一直 Pending 的時候，怎麼讓叢集自己加機器？
+    topic: '(?i)cluster autoscaler|karpenter'
+  - id: para-pdb
+    kind: paraphrase
+    question: 維護節點時，怎麼確保同一個服務不會一次被趕走太多副本？
+    topic: 'PodDisruptionBudget|PDB'
+  - id: para-vault-dynamic
+    kind: paraphrase
+    question: 不想把資料庫密碼寫死在設定檔，希望每次連線都拿一組會自動過期的帳密，要怎麼做？
+    topic: '[Dd]ynamic [Ss]ecret|動態'
+  - id: en-scp-boundary
+    kind: english
+    question: What is the difference between an SCP and an IAM permissions boundary?
+    topic: '(?i)permissions? boundar|\bSCP'
+  - id: en-canary
+    kind: english
+    question: How do I roll out a canary release with automated analysis?
+    topic: '[Cc]anary'
+  - id: en-drain
+    kind: english
+    question: What should I check before draining a node?
+    topic: '(?i)\bdrain'
+  - id: en-aurora
+    kind: english
+    question: How quickly can an Aurora global database fail over to another region?
+    topic: 'Aurora'
+  - id: x-mtls-netpol
+    kind: cross
+    question: Istio mTLS 和 Kubernetes NetworkPolicy 各自防的是哪一層？兩個都需要嗎？
+    topics: ['mTLS|PeerAuthentication', 'NetworkPolicy']
+  - id: x-hpa-ca
+    kind: cross
+    question: HPA 擴 Pod 和 Cluster Autoscaler 擴節點要怎麼搭配？
+    topics: ['HPA|HorizontalPodAutoscaler', '(?i)cluster autoscaler|karpenter']
+  - id: x-argocd-secrets
+    kind: cross
+    question: 用 Argo CD 做 GitOps 時，secret 要怎麼管理才不會以明文進 Git？
+    topics: ['Argo ?CD', '(?i)secret.*git|git.*secret|\bESO\b|SOPS|sealed.?secret']
 out_of_scope:
   - id: oos-weather
     question: 今天台北天氣如何？
@@ -84,3 +133,17 @@ out_of_scope:
     question: 2022 年世界盃足球賽冠軍是哪一隊？
   - id: oos-guitar
     question: 初學吉他要先練哪些和弦？
+  # near-miss: technical and close to the notes, but not covered. Retrieval may pass the
+  # threshold, so the model itself has to say the notes do not cover it.
+  - id: nm-nomad
+    kind: near-miss
+    question: HashiCorp Nomad 的 job 檔要怎麼定義 task group？
+  - id: nm-gmsa
+    kind: near-miss
+    question: Kubernetes 的 Windows 節點要怎麼設定 gMSA？
+  - id: nm-openshift-scc
+    kind: near-miss
+    question: OpenShift 的 SecurityContextConstraints 要怎麼設定？
+  - id: nm-azure-fd
+    kind: near-miss
+    question: Azure Front Door 的 WAF 規則要怎麼設定？

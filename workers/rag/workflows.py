@@ -72,7 +72,7 @@ class AskWorkflow:
         self._stage = "retrieving"
         retrieval = await workflow.execute_activity_method(
             RagActivities.retrieve,
-            args=[inp.question, inp.top_k, inp.min_score],
+            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost],
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=LLM_RETRY,
         )

@@ -17,7 +17,8 @@ calls: list[str] = []
 
 def stubs(top_score: float, reject: bool = False):
     @activity.defn(name="retrieve")
-    async def retrieve(question: str, top_k: int, min_score: float) -> Retrieval:
+    async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
+                       keyword_boost: float = 0.0) -> Retrieval:
         calls.append("retrieve")
         return Retrieval(hits=[
             Hit("a.md", "A", "alpha", top_score),

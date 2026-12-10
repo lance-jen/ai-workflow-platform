@@ -227,14 +227,33 @@ Dataset `rag-notes-eval-c159ecfb`, one run per setting; only retrieval changes:
 - **延遲數字不拿來比較：** 三組的中位數（19 s、10 s、13 s）主要反映 Mac mini 當下的負載和模型是否已載入，不是檢索方式。
   **Latency is not compared:** the medians (19 s, 10 s, 13 s) mostly reflect the Mac mini's load and whether the model was warm, not retrieval.
 
+### Hybrid 檢索實驗 · Hybrid retrieval experiment (2026-12-10)
+
+| 中文 | English |
+|---|---|
+| **做法：** 每個 chunk 存一份 `lex text[]`（英文單字加上中文兩字詞 bigram），用 GIN 索引。問題的詞依 df 篩選（只留出現在 ≤10% chunk 的詞，最多 16 個），在 SQL 算 IDF 加權重疊、在 Python 算 BM25（k1 1.2、b 0.75），再和向量排名用 RRF（k=60）合併。拒答門檻仍看最高的向量 cosine 分數。 | **How:** each chunk stores `lex text[]` (Latin words plus CJK bigrams) with a GIN index. Question terms are filtered by document frequency (only terms in ≤10% of chunks, at most 16); SQL computes an IDF-weighted overlap, Python scores BM25 (k1 1.2, b 0.75), and the result is fused with the vector ranking by RRF (k=60). The refusal gate still uses the best vector cosine score. |
+| **開關：** 預設關閉。單次啟用：`AskInput.hybrid=true`（Temporal UI 輸入 `{"question": "...", "hybrid": true}`），或 `python -m rag.cli ask --hybrid "..."`、`python -m eval.run_eval --hybrid`。新匯入的 chunk 會自動寫入 `lex`；舊資料跑 `python -m rag.cli backfill-lexical`（15,244 個 chunk 約 30 秒）。 | **Switch:** off by default. Per request: `AskInput.hybrid=true` (in the Temporal UI, `{"question": "...", "hybrid": true}`), or `python -m rag.cli ask --hybrid "..."`, `python -m eval.run_eval --hybrid`. New chunks get `lex` at ingest; backfill old ones with `python -m rag.cli backfill-lexical` (about 30 s for 15,244 chunks). |
+
+| 指標 · Metric | 向量 · vector (2 runs) | hybrid (2 runs) |
+|---|---|---|
+| correct_behavior | 0.98 / 0.98 | 0.95 / 0.95 |
+| retrieval_hit | 0.97 / 0.97 | 0.94 / 0.94 |
+| source_precision | 0.61 / 0.61 | 0.58 / 0.58 |
+| 英文題 · english correct | 1.00 | 0.75 |
+
+| 中文 | English |
+|---|---|
+| **結論：維持關閉。** 兩次 hybrid 結果完全相同（檢索是確定性的），所以差距不是雜訊。基本題兩者都是 1.00；hybrid 多錯了 `en-canary`：英文問題的 canary / rollout 等詞在很多筆記都出現，關鍵字排名把不相關的片段排進前面。 | **Decision: keep it off.** The two hybrid runs were identical (retrieval is deterministic), so the gap is not noise. Both score 1.00 on basic questions; hybrid additionally misses `en-canary`: English terms such as canary and rollout appear in many notes, and the lexical ranking pulled unrelated chunks forward. |
+| **原本想解決的 `para-pdb` 仍然沒解決：** 換句話說的問題沒有出現「PDB」這種關鍵字，所以關鍵字檢索幫不上忙。這類題目需要的是語意更強的 reranker 或查詢改寫，不是 BM25。 | **`para-pdb`, the target case, is still missed:** a paraphrase does not contain the keyword "PDB", so lexical search cannot help. It needs a stronger semantic reranker or query rewriting, not BM25. |
+| **保留程式碼：** 對產品名稱、錯誤訊息這類精確字串的查詢可能有用，但這份 43 題的評估集沒有證據，所以只當成可選功能。 | **The code stays:** it may help exact strings such as product names or error messages, but this 43-question set shows no evidence, so it remains opt-in. |
+
 **下一步可以量測的改善 · Next improvements to measure:**
 
 | 中文 | English |
 |---|---|
-| **Hybrid 檢索：** 加上 BM25 / Postgres 全文檢索，和向量分數用 reciprocal rank fusion 合併，針對沒有關鍵字的換句話說題和產品名稱。 | **Hybrid retrieval:** add BM25 / Postgres full-text search and merge with the vector score by reciprocal rank fusion, for paraphrases and product names. |
+| **查詢改寫：** 先讓模型把問題改寫成筆記裡的術語（例如「同一服務在維護時至少留幾個」→ PodDisruptionBudget）再檢索，針對 `para-pdb` 這類題目。 | **Query rewriting:** have the model restate the question in the notes' terms (e.g. "keep some replicas during maintenance" → PodDisruptionBudget) before retrieval, for cases like `para-pdb`. |
 | **Cross-encoder reranker**（例如 bge-reranker）取代關鍵字加分。 | A **cross-encoder reranker** (e.g. bge-reranker) instead of the keyword bonus. |
 | **陷阱題的第二道關卡：** 讓模型先判斷「上下文是否回答了問題」再生成，量測 `refused_correctly` 和延遲的取捨。 | **A second gate for near-misses:** have the model judge "does the context answer the question?" before generating; measure the trade-off between `refused_correctly` and latency. |
-| **多跑幾次取平均：** 現在每組只跑一次，0.05 以內的差異可能是雜訊。 | **Repeat runs:** each setting ran once, so differences under 0.05 may be noise. |
 
 ## 建置與部署 · Build and deploy
 

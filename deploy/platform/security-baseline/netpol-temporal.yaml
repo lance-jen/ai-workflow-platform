@@ -1,0 +1,83 @@
+# Who may reach the Temporal server (docs/security.md, "Temporal").
+# Without this any Pod in the cluster could poll a task queue, read workflow payloads or start
+# and terminate workflows. Ingress is default-deny; the flows below are the only ones allowed.
+# Workers are still identified by their client certificate (mTLS, deploy/platform/temporal);
+# this policy is the network layer in front of that.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Temporal's own services (frontend, history, matching, worker, web, admintools, schema and
+# namespace jobs) talk to each other on gRPC and membership ports.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-intra-namespace
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Our workers: only Pods labelled as Temporal workers in `apps`, only the frontend gRPC port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-from-workers
+  namespace: temporal
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: frontend
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+          podSelector:
+            matchLabels:
+              aiops/role: temporal-worker
+      ports:
+        - { protocol: TCP, port: 7233 }
+---
+# Prometheus scrapes the server metrics port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-metrics-scrape
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - { protocol: TCP, port: 9090 }
+---
+# The loopback-bound Gateway (docs/access.md): the UI, and the frontend for the CLI on this Mac.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: from-gateway
+  namespace: temporal
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/component, operator: In, values: [frontend, web] }
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "7233", protocol: TCP }
+            - { port: "8080", protocol: TCP }

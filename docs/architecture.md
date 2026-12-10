@@ -19,7 +19,7 @@ This page is the main set of architecture diagrams: five views of the same platf
 ## 1. 系統全貌 · System overview
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph LAPTOP["Laptop - macOS"]
     U(["Browser / temporal CLI / rag CLI"])
     EDGE["aiops-edge<br/>127.0.0.1:443"]

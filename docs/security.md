@@ -1,61 +1,94 @@
-# Security design
+# 安全設計 · Security design
 
+縱深防禦分四層。狀態說明：**done** = manifest 在本 repo 且已在 `aiops` 叢集驗證；**planned** = 路線圖項目。
 Defense in depth across four layers. Status: **done** = manifest in this repo and verified on the `aiops` cluster, **planned** = roadmap item.
 
-Run `./scripts/verify-security.sh` to re-check the baseline. It tries what should be denied (`:latest` images, missing limits, auto-mounted tokens, privileged Pods, internet egress, direct model access, Secret reads, exec) and what should be allowed, then checks the audit log. Last run: 24 passed, 0 failed (2026-12-07).
+執行 `./scripts/verify-security.sh` 可重新檢查基線。它會：
+- **嘗試該被拒絕的操作：**
+  - `:latest` image
+  - 沒有資源上限的 Pod
+  - 自動掛載 token
+  - privileged Pod
+  - 對外網路
+  - 直接存取模型
+  - 讀取 Secret
+  - exec
+- **嘗試該被允許的操作。**
+- **最後檢查 audit log。**
 
-## 1. Cluster and network (CKS / CKNE)
+最近一次執行：24 通過，0 失敗（2026-12-07）。
 
-| Control | Where | Status |
+Run `./scripts/verify-security.sh` to re-check the baseline. It:
+- **tries what should be denied:**
+  - `:latest` images
+  - missing limits
+  - auto-mounted tokens
+  - privileged Pods
+  - internet egress
+  - direct model access
+  - Secret reads
+  - exec
+- **tries what should be allowed.**
+- **checks the audit log.**
+
+Last run: 24 passed, 0 failed (2026-12-07).
+
+## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
+
+| 控制項 · Control | 位置 · Where | 狀態 · Status |
 |---|---|---|
-| API server audit log (secrets at Metadata, exec/RBAC/agent ServiceAccounts at RequestResponse) | `cluster/audit-policy.yaml`, `scripts/enable-audit.sh` | done |
-| Cilium CNI, kube-proxy replacement, WireGuard node-to-node encryption, Hubble flow logs | `deploy/platform/cilium/values.yaml` | done |
-| Pod Security Admission per namespace (`restricted` for our workloads) | `security-baseline/namespaces.yaml` | done |
-| Default-deny NetworkPolicy, explicit allow lists, FQDN egress to the Ollama host only from LiteLLM | `security-baseline/netpol-*.yaml` | done |
-| MutatingAdmissionPolicy: Pods that do not ask for a ServiceAccount token get none (validated afterwards) | `admission-policies/policies.yaml` | done |
-| Single HTTPS entry point (Cilium Gateway API), loopback-bound, local CA, route allow-list by namespace | `gateway/`, `docs/access.md` | done |
-| One Postgres role per application; LiteLLM cannot read Temporal tables | `database/temporal-pg.yaml` | done |
-| ValidatingAdmissionPolicy: pinned images, resource limits, no hostNetwork, no auto-mounted tokens | `admission-policies/policies.yaml` | done |
-| Least-privilege RBAC: read-only triage reader vs. narrowly scoped remediator | `deploy/apps/triage-agent/rbac.yaml` | done |
-| Falco runtime detection with a custom rule for shells in AI workloads | `deploy/platform/falco/values.yaml` | done |
-| Ship audit log and Falco events to Loki, alert in Grafana | observability stack | planned (week 1) |
+| API server audit log（secret 記 Metadata；exec、RBAC、agent ServiceAccount 記 RequestResponse）<br/>API server audit log (secrets at Metadata, exec/RBAC/agent ServiceAccounts at RequestResponse) | `cluster/audit-policy.yaml`, `scripts/enable-audit.sh` | done |
+| Cilium CNI、取代 kube-proxy、WireGuard 節點間加密、Hubble 流量記錄<br/>Cilium CNI, kube-proxy replacement, WireGuard node-to-node encryption, Hubble flow logs | `deploy/platform/cilium/values.yaml` | done |
+| 每個 namespace 的 Pod Security Admission（我們的工作負載用 `restricted`）<br/>Pod Security Admission per namespace (`restricted` for our workloads) | `security-baseline/namespaces.yaml` | done |
+| 預設拒絕的 NetworkPolicy、明確允許清單；只有 LiteLLM 能以 FQDN 連到 Ollama 主機<br/>Default-deny NetworkPolicy, explicit allow lists, FQDN egress to the Ollama host only from LiteLLM | `security-baseline/netpol-*.yaml` | done |
+| MutatingAdmissionPolicy：沒有要求 ServiceAccount token 的 Pod 就不給（之後再驗證）<br/>MutatingAdmissionPolicy: Pods that do not ask for a ServiceAccount token get none (validated afterwards) | `admission-policies/policies.yaml` | done |
+| 單一 HTTPS 入口（Cilium Gateway API），只綁 loopback，本機 CA，依 namespace 允許 route<br/>Single HTTPS entry point (Cilium Gateway API), loopback-bound, local CA, route allow-list by namespace | `gateway/`, `docs/access.md` | done |
+| 每個應用一個 Postgres role；LiteLLM 讀不到 Temporal 的資料表<br/>One Postgres role per application; LiteLLM cannot read Temporal tables | `database/temporal-pg.yaml` | done |
+| ValidatingAdmissionPolicy：固定 image 版本、資源上限、禁止 hostNetwork、禁止自動掛載 token<br/>ValidatingAdmissionPolicy: pinned images, resource limits, no hostNetwork, no auto-mounted tokens | `admission-policies/policies.yaml` | done |
+| 最小權限 RBAC：唯讀的 triage reader 與範圍很窄的 remediator<br/>Least-privilege RBAC: read-only triage reader vs. narrowly scoped remediator | `deploy/apps/triage-agent/rbac.yaml` | done |
+| Falco 執行期偵測，自訂規則偵測 AI 工作負載裡開 shell<br/>Falco runtime detection with a custom rule for shells in AI workloads | `deploy/platform/falco/values.yaml` | done |
+| Audit log 和 Falco 事件送進 Loki，在 Grafana 告警<br/>Ship audit log and Falco events to Loki, alert in Grafana | observability stack | planned (week 1) |
 
-## 2. GitOps and supply chain
+## 2. GitOps 與供應鏈 · GitOps and supply chain
 
-| Control | Where | Status |
+| 控制項 · Control | 位置 · Where | 狀態 · Status |
 |---|---|---|
-| Argo CD: no web exec, anonymous off, default read-only RBAC, UI only through the loopback-bound Gateway (docs/access.md) | `deploy/platform/argocd/values.yaml` | done |
-| AppProjects: `apps` cannot create cluster-scoped objects or touch NetworkPolicy / quotas | `deploy/root/projects.yaml` | done |
-| Helm charts pinned to exact versions | `deploy/root/apps/*.yaml` | done |
-| Secrets only as SealedSecrets in git | Sealed Secrets controller | done (controller), planned (usage) |
-| CI: Trivy scan (fail on HIGH/CRITICAL), Syft SBOM, cosign keyless signing via GitHub OIDC, actions pinned by SHA, gitleaks | `.github/workflows/` | planned (week 2) |
-| Kyverno verifies cosign signatures and SBOM attestations of our images at admission | Kyverno policy | planned (week 2) |
+| Argo CD：關閉 web exec、關閉匿名存取、預設唯讀 RBAC、UI 只能經 loopback Gateway 存取（docs/access.md）<br/>Argo CD: no web exec, anonymous off, default read-only RBAC, UI only through the loopback-bound Gateway (docs/access.md) | `deploy/platform/argocd/values.yaml` | done |
+| AppProject：`apps` 不能建立 cluster 範圍物件，也不能改 NetworkPolicy 或 quota<br/>AppProjects: `apps` cannot create cluster-scoped objects or touch NetworkPolicy / quotas | `deploy/root/projects.yaml` | done |
+| Helm chart 固定精確版本<br/>Helm charts pinned to exact versions | `deploy/root/apps/*.yaml` | done |
+| Secret 只以 SealedSecret 形式進 git<br/>Secrets only as SealedSecrets in git | Sealed Secrets controller | done |
+| CI：Trivy 掃描（HIGH/CRITICAL 即失敗）、Syft SBOM、透過 GitHub OIDC 的 cosign keyless 簽章、actions 以 SHA 固定、gitleaks<br/>CI: Trivy scan (fail on HIGH/CRITICAL), Syft SBOM, cosign keyless signing via GitHub OIDC, actions pinned by SHA, gitleaks | `.github/workflows/` | planned (week 2) |
+| Kyverno 在 admission 時驗證我們 image 的 cosign 簽章和 SBOM attestation<br/>Kyverno verifies cosign signatures and SBOM attestations of our images at admission | Kyverno policy | planned (week 2) |
 
 ## 3. Temporal
 
-| Control | Status |
+| 控制項 · Control | 狀態 · Status |
 |---|---|
-| mTLS between workers and the Temporal frontend (cert-manager issued) | planned (week 1) |
-| Payload encryption with a custom Data Converter codec, so prompts and model output are encrypted at rest in Postgres; codec server for the UI | planned (week 2) |
-| Workflow history as the audit trail of every agent decision and human approval | planned (week 4) |
+| Worker 與 Temporal frontend 之間的 mTLS（由 cert-manager 簽發）<br/>mTLS between workers and the Temporal frontend (cert-manager issued) | planned |
+| 用自訂 Data Converter codec 加密 payload，讓 prompt 和模型輸出在 Postgres 中加密儲存；UI 搭配 codec server<br/>Payload encryption with a custom Data Converter codec, so prompts and model output are encrypted at rest in Postgres; codec server for the UI | planned (week 2) |
+| Workflow 歷史作為每個 agent 決策和人工核准的稽核紀錄<br/>Workflow history as the audit trail of every agent decision and human approval | planned (week 4) |
 
-## 4. LLM application (OWASP Top 10 for LLM Applications 2025)
+## 4. LLM 應用 · LLM application (OWASP Top 10 for LLM Applications 2025)
 
-| Risk | Mitigation |
+| 風險 · Risk | 緩解措施 · Mitigation |
 |---|---|
-| LLM01 Prompt injection | Logs, alerts and documents are treated as untrusted data; tools are an allow list with typed arguments; any write action needs a human approval signal |
-| LLM02 Sensitive information disclosure | PII redaction (Presidio) before text reaches traces; Temporal payload encryption; the reader role cannot read Secrets |
-| LLM03 Supply chain | Ollama models pinned by digest; images signed and verified |
-| LLM04 Data and model poisoning | RAG ingests only from this git repo, with content hashes recorded per document |
-| LLM05 Improper output handling | Model output parsed into Pydantic schemas; never executed as shell |
-| LLM06 Excessive agency | Separate reader / remediator ServiceAccounts; remediation only after approval; max agent steps |
-| LLM07 System prompt leakage | No secrets or credentials in prompts |
-| LLM08 Vector and embedding weaknesses | Metadata filtering per source; no cross-tenant collections |
-| LLM09 Misinformation | Answers must cite sources; faithfulness scored in CI and sampled online |
-| LLM10 Unbounded consumption | LiteLLM virtual keys scoped to models, with budgets (shadow prices) and rpm limits, verified: 429 past the rate, rejection past the budget; Temporal timeouts; container limits enforced at admission |
+| LLM01 Prompt injection | Log、告警和文件一律視為不可信的資料；工具是型別化參數的允許清單；任何寫入動作都要人工核准訊號<br/>Logs, alerts and documents are treated as untrusted data; tools are an allow list with typed arguments; any write action needs a human approval signal |
+| LLM02 Sensitive information disclosure | 文字進入 trace 前先做 PII 遮罩（Presidio）；Temporal payload 加密；reader role 讀不到 Secret<br/>PII redaction (Presidio) before text reaches traces; Temporal payload encryption; the reader role cannot read Secrets |
+| LLM03 Supply chain | Ollama 模型以 digest 固定；image 簽章並驗證<br/>Ollama models pinned by digest; images signed and verified |
+| LLM04 Data and model poisoning | RAG 只從 git repo 匯入，每份文件記錄內容雜湊；匯入前掃描機密<br/>RAG ingests only from a git repo, with content hashes recorded per document; secret scan before ingest |
+| LLM05 Improper output handling | 模型輸出解析成 schema，絕不當 shell 執行<br/>Model output parsed into schemas; never executed as shell |
+| LLM06 Excessive agency | reader / remediator 分開的 ServiceAccount；核准後才修復；限制 agent 最多步數<br/>Separate reader / remediator ServiceAccounts; remediation only after approval; max agent steps |
+| LLM07 System prompt leakage | Prompt 裡不放 secret 或憑證<br/>No secrets or credentials in prompts |
+| LLM08 Vector and embedding weaknesses | 依來源做 metadata 過濾；沒有跨租戶的 collection<br/>Metadata filtering per source; no cross-tenant collections |
+| LLM09 Misinformation | 回答必須引用來源；分數低於門檻直接拒答；以評估集量測（docs/rag.md）<br/>Answers must cite sources; below the threshold the assistant refuses; measured with the eval set (docs/rag.md) |
+| LLM10 Unbounded consumption | LiteLLM virtual key 限定模型、預算（影子價格）和 rpm，已驗證：超過速率回 429、超過預算被拒；Temporal 逾時；admission 強制容器上限<br/>LiteLLM virtual keys scoped to models, with budgets (shadow prices) and rpm limits, verified: 429 past the rate, rejection past the budget; Temporal timeouts; container limits enforced at admission |
 
-## Security metrics on the Grafana dashboard
+## Grafana 上的安全指標 · Security metrics on the Grafana dashboard
+
+Admission 拒絕次數（`apiserver_validating_admission_policy_check_total`）、Hubble 政策丟棄、各規則的 Falco 事件、guardrail 與 PII 遮罩命中、核准與拒絕次數、LiteLLM 預算拒絕。
 
 Admission denials (`apiserver_validating_admission_policy_check_total`), Hubble policy drops, Falco events by rule, guardrail and PII-redaction hits, approvals granted vs. rejected, LiteLLM budget rejections.
 
-Telemetry hygiene: the OTel Collector strips request data (trace/request ids, HTTP headers, key hashes) from GenAI metric labels and keeps only `gen_ai.*` and the key alias (`otel-collector/values.yaml`).
+**遙測衛生：** OTel Collector 會從 GenAI 指標標籤移除請求資料（trace/request id、HTTP header、key hash），只保留 `gen_ai.*` 和 key alias（`otel-collector/values.yaml`）。
+
+**Telemetry hygiene:** the OTel Collector strips request data (trace/request ids, HTTP headers, key hashes) from GenAI metric labels and keeps only `gen_ai.*` and the key alias (`otel-collector/values.yaml`).

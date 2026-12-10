@@ -1,59 +1,67 @@
 # AI Workflow Platform
 
-> 中英對照的專案介紹、使用說明與架構圖 · Bilingual overview, user guide and architecture diagrams: [docs/overview.md](docs/overview.md)
+> 完整的中英對照介紹、使用說明與架構圖：[docs/overview.md](docs/overview.md)
+> Full bilingual overview, user guide and architecture diagrams: [docs/overview.md](docs/overview.md)
 
+一個在筆電上建置、以 GitOps 管理的本機平台，用來執行可靠的 AI workflow：
 A local, GitOps-managed platform for durable AI workflows, built entirely on a laptop:
 
-- **Temporal** for durable execution: retries, timeouts, human-in-the-loop approval, full history
-- **Kubernetes (kind) + Argo CD** for GitOps delivery
-- **Ollama** (on a second Mac, reached over an SSH tunnel) behind a **LiteLLM** gateway, so swapping in Amazon Bedrock is a config change
-- **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Loki and Phoenix for AI observability, sized to a 24 GB laptop ([docs/capacity.md](docs/capacity.md))
-- **Defense in depth**: audit logging, Cilium network policy and WireGuard, Pod Security Admission, ValidatingAdmissionPolicy, Falco, Sealed Secrets, least-privilege agent RBAC, OWASP LLM Top 10 mitigations. See [docs/security.md](docs/security.md)
+| 中文 | English |
+|---|---|
+| **Temporal** 負責可靠執行：重試、逾時、人工核准、完整歷史 | **Temporal** for durable execution: retries, timeouts, human-in-the-loop approval, full history |
+| **Kubernetes (kind) + Argo CD** 負責 GitOps 交付 | **Kubernetes (kind) + Argo CD** for GitOps delivery |
+| **Ollama** 跑在第二台 Mac 上（經 SSH tunnel），前面是 **LiteLLM** gateway，換成 Amazon Bedrock 只要改設定 | **Ollama** on a second Mac (over an SSH tunnel) behind a **LiteLLM** gateway, so swapping in Amazon Bedrock is a config change |
+| **OpenTelemetry GenAI 指標**，搭配 Prometheus、Grafana、Loki、Phoenix 做 AI 可觀測性，資源規劃見 [docs/capacity.md](docs/capacity.md) | **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Loki and Phoenix for AI observability; sizing in [docs/capacity.md](docs/capacity.md) |
+| **縱深防禦**：audit log、Cilium 網路政策與 WireGuard、Pod Security Admission、ValidatingAdmissionPolicy、Falco、Sealed Secrets、最小權限 agent RBAC、OWASP LLM Top 10 緩解，見 [docs/security.md](docs/security.md) | **Defense in depth**: audit logging, Cilium network policy and WireGuard, Pod Security Admission, ValidatingAdmissionPolicy, Falco, Sealed Secrets, least-privilege agent RBAC, OWASP LLM Top 10 mitigations; see [docs/security.md](docs/security.md) |
 
+> 狀態：平台、可觀測性、LiteLLM 和學習筆記 RAG 助理（含評估集）已運作並驗證；下一個是告警分流 agent。見 [docs/roadmap.md](docs/roadmap.md)。
 > Status: platform, observability, LiteLLM and the study-notes RAG assistant (with an evaluation set) run and are verified; the alert-triage agent is next. See [docs/roadmap.md](docs/roadmap.md).
 
-## Architecture
+## 架構 · Architecture
+
+架構圖（系統全貌、問答流程、匯入流程）和 GitOps sync wave 見 [docs/overview.md](docs/overview.md)。
+Diagrams (system overview, ask flow, ingest flow) and the GitOps sync waves are in [docs/overview.md](docs/overview.md).
 
 ```
-bootstrap.sh  kind (no kindnet, no kube-proxy) -> audit log on -> Cilium -> namespaces (PSA) -> Argo CD
+bootstrap.sh  kind（無 kindnet、無 kube-proxy · no kindnet, no kube-proxy）-> audit log -> Cilium -> namespaces (PSA) -> Argo CD
 
-GitHub repo (source of truth)
-  └─ Argo CD app-of-apps (sync waves; AppProjects "platform" and "apps")
-       wave -2 Cilium (adopted from bootstrap)
-       wave -1 namespaces, NetworkPolicies
-       wave 0  ValidatingAdmissionPolicies, Kyverno, Sealed Secrets, CloudNativePG
-       wave 1  Falco
-       wave 1  Temporal Server (Postgres persistence)
-       wave 2  metrics-server, kube-prometheus-stack, Loki, OTel Collector, Phoenix (traces)
-       wave 3  LiteLLM proxy
-       wave 4  Temporal workers (RAG ingestion, alert-triage agent), API
+GitHub repo（唯一事實來源 · source of truth）
+  └─ Argo CD app-of-apps（sync waves；AppProject "platform" 與 "apps"）
+       -10..-1  AppProjects、Gateway API CRDs、Cilium、安全基線 · security baseline
+       0..1     admission policies、Kyverno、Sealed Secrets、CNPG operator、Falco、Gateway、kube-prometheus-stack
+       2..3     Postgres、Loki、OTel Collector、Phoenix、Temporal、Alloy、dashboards
+       4        LiteLLM、rag-worker、triage-agent (RBAC)
 
-kind cluster "aiops" --(ExternalName Service "ollama")--> Ollama on macOS host
+kind cluster "aiops" --(ExternalName "ollama")--> 筆電 · laptop 127.0.0.1:11434 --SSH--> Mac mini (Ollama)
 ```
 
-## Workloads
+## 工作負載 · Workloads
 
-1. **Study-notes RAG assistant** (running, [docs/rag.md](docs/rag.md)): Temporal workflows ingest Markdown notes into pgvector and answer with citations; questions the notes do not cover are refused without calling the LLM. Next: nightly Temporal Schedule and an evaluation set in CI.
-2. **Kubernetes alert-triage agent** (planned): Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
+1. **學習筆記 RAG 助理 · Study-notes RAG assistant**（運作中 · running，[docs/rag.md](docs/rag.md)）
+   - Temporal workflow 把 Markdown 筆記匯入 pgvector，回答時附引用；筆記沒涵蓋的問題不呼叫 LLM 直接拒答；Phoenix 評估集量測品質。
+   - Temporal workflows ingest Markdown notes into pgvector and answer with citations; questions the notes do not cover are refused without calling the LLM; a Phoenix evaluation set measures quality.
+2. **Kubernetes 告警分流 agent · Kubernetes alert-triage agent**（規劃中 · planned）
+   - Alertmanager webhook 啟動 Temporal workflow，agent 用唯讀工具調查，任何修復動作都要等人工核准。
+   - An Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
 
-## Prerequisites
+## 前置需求 · Prerequisites
 
-| Tool | Purpose |
+| 工具 · Tool | 用途 · Purpose |
 |---|---|
-| Docker Desktop (>= 10 GB memory) | kind nodes |
-| kind, kubectl, helm | cluster and charts |
-| argocd, kubeseal | GitOps and secrets |
-| temporal | local dev server and CLI |
-| ollama | local LLM and embeddings |
-| uv, Python 3.12 | workers |
+| Docker Desktop（記憶體 ≥ 10 GB · ≥ 10 GB memory） | kind 節點 · kind nodes |
+| kind, kubectl, helm | 叢集與 chart · cluster and charts |
+| argocd, kubeseal | GitOps 與 secret · GitOps and secrets |
+| temporal | 本機開發伺服器與 CLI · local dev server and CLI |
+| ollama | 本機或推論節點上的 LLM 與 embedding · LLM and embeddings, local or on the inference node |
+| uv, Python 3.12 | worker |
 
-Check everything with:
+一次檢查全部 · Check everything with:
 
 ```bash
 ./scripts/check-prereqs.sh
 ```
 
-## Bootstrap
+## 建立 · Bootstrap
 
 ```bash
 ./scripts/set-repo-url.sh https://github.com/<you>/ai-workflow-platform.git
@@ -63,33 +71,51 @@ Check everything with:
 ./scripts/bootstrap.sh
 ```
 
-Creates the `aiops` kind cluster, turns on API server auditing, installs Cilium and Argo CD. Once the repo URL is set and pushed, it also registers the root app-of-apps. Then confirm Pods can reach GitHub and the Ollama host:
+**中文：** `bootstrap.sh` 會：
+- 建立 `aiops` kind 叢集。
+- 開啟 API server audit。
+- 安裝 Cilium 和 Argo CD。
+
+repo URL 設好並 push 後，它也會註冊 root app-of-apps。接著確認 Pod 能連到 GitHub 和 Ollama 主機：
+
+**English:** `bootstrap.sh`:
+- creates the `aiops` kind cluster
+- turns on API server auditing
+- installs Cilium and Argo CD
+
+Once the repo URL is set and pushed, it also registers the root app-of-apps. Then confirm Pods can reach GitHub and the Ollama host:
 
 ```bash
 ./scripts/check-cluster-dns.sh
 ```
 
-Prove the security baseline behaves as designed:
+驗證安全基線是否如設計運作 · Prove the security baseline behaves as designed:
 
 ```bash
 ./scripts/verify-security.sh
 ```
 
-## Access
+## 存取 · Access
 
-Every UI and API is served at `https://<service>.aiops.localhost` through the Cilium Gateway,
-bound to 127.0.0.1 only: Argo CD, Grafana, Phoenix, LiteLLM, Temporal (UI and gRPC),
-Prometheus, Alertmanager, Hubble. URLs, logins and the security model: [docs/access.md](docs/access.md).
+**中文：**
+- **入口：** 所有 UI 和 API 都經 Cilium Gateway 提供在 `https://<service>.aiops.localhost`，只綁 127.0.0.1。
+- **包含的服務：** Argo CD、Grafana、Phoenix、LiteLLM、Temporal（UI 與 gRPC）、Prometheus、Alertmanager、Hubble。
+- **細節：** 網址、登入方式和安全模型見 [docs/access.md](docs/access.md)。
 
-## Repository layout
+**English:**
+- **Entry point:** every UI and API is served at `https://<service>.aiops.localhost` through the Cilium Gateway, bound to 127.0.0.1 only.
+- **Services:** Argo CD, Grafana, Phoenix, LiteLLM, Temporal (UI and gRPC), Prometheus, Alertmanager, Hubble.
+- **Details:** URLs, logins and the security model are in [docs/access.md](docs/access.md).
+
+## 目錄結構 · Repository layout
 
 ```
-cluster/     kind cluster config
-deploy/      GitOps manifests watched by Argo CD
+cluster/     kind 叢集設定 · kind cluster config
+deploy/      Argo CD 監看的 GitOps manifest · GitOps manifests watched by Argo CD
   root/      app-of-apps
-  platform/  shared services (Temporal, observability, LiteLLM, ...)
-  apps/      our workloads
+  platform/  共用服務 · shared services (Temporal, observability, LiteLLM, ...)
+  apps/      我們的工作負載 · our workloads
 workers/     Temporal workers (Python, uv)
-docs/        roadmap and architecture decision records (ADRs)
-scripts/     prerequisite check and bootstrap
+docs/        設計文件、路線圖與 ADR · design docs, roadmap and ADRs
+scripts/     前置檢查、bootstrap、憑證、金鑰、驗證 · prerequisite check, bootstrap, certificates, keys, verification
 ```

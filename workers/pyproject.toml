@@ -12,6 +12,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http==1.46.1",
     "opentelemetry-instrumentation-httpx",  # propagates traceparent to LiteLLM
     "httpx==0.29.0",
+    "cryptography==51.0.1",                  # AES-GCM payload codec (rag/codec.py)
 ]
 # LangGraph arrives with the alert-triage agent (multi-step tool use); the RAG flow is linear
 # and Temporal already orchestrates it.

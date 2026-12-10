@@ -26,6 +26,8 @@ from temporalio.worker import Worker
 
 from . import TASK_QUEUE
 from .activities import RagActivities, configure_connection, ensure_schema
+from .codec import codec_from_env, data_converter
+from .temporal_tls import tls_config
 from .workflows import AskWorkflow, BackfillLexicalWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
 
 log = logging.getLogger("rag.worker")
@@ -61,6 +63,10 @@ async def main() -> None:
         namespace=os.environ.get("TEMPORAL_NAMESPACE", "default"),
         interceptors=[TracingInterceptor()],
         runtime=runtime,
+        # Client certificate mounted from cert-manager; the frontend rejects workers without one.
+        tls=tls_config(default_dir=None) or False,
+        # Payloads (questions, note text, answers) are AES-GCM encrypted before they reach Temporal.
+        data_converter=data_converter(codec_from_env(local_file=None)),
     )
     llm = openai.AsyncOpenAI(
         base_url=os.environ.get("LITELLM_BASE_URL", "http://litellm.ai-platform.svc:4000"),

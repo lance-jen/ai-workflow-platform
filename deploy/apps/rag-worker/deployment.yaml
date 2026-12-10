@@ -21,16 +21,22 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        fsGroup: 10001
         seccompProfile: {type: RuntimeDefault}
       terminationGracePeriodSeconds: 60   # let in-flight activities finish
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.8     # built locally, loaded with `kind load` (scripts/build-workers.sh)
+          image: aiops/rag-worker:0.1.9     # built locally, loaded with `kind load` (scripts/build-workers.sh)
           imagePullPolicy: IfNotPresent
           ports:
             - {name: metrics, containerPort: 9090}
           env:
             - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            # mTLS: client certificate issued by cert-manager (deploy/platform/temporal-pki).
+            - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_CLIENT_KEY_PATH, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
             - {name: LITELLM_BASE_URL, value: http://litellm.ai-platform.svc:4000}
             - {name: PGHOST, value: temporal-pg-rw.database.svc}
             - {name: PGDATABASE, value: rag}
@@ -40,6 +46,7 @@ spec:
           envFrom:
             - secretRef: {name: rag-db-credentials}     # PGUSER, PGPASSWORD
             - secretRef: {name: rag-worker-litellm}     # LITELLM_API_KEY
+            - secretRef: {name: temporal-payload-keys}  # TEMPORAL_PAYLOAD_KEYS (payload encryption)
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 384Mi}
@@ -49,9 +56,12 @@ spec:
             capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
       volumes:
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
+        - name: temporal-tls
+          secret: {secretName: rag-worker-temporal-client-tls, defaultMode: 0440}   # group-readable via fsGroup
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

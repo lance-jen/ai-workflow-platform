@@ -23,21 +23,21 @@ from pathlib import Path
 
 from temporalio.client import Client, WorkflowFailureError
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
-from temporalio.service import TLSConfig
 
 from . import TASK_QUEUE
 from .models import AskInput, IngestInput, PruneInput
+from .codec import codec_from_env, data_converter
 from .selection import select
+from .temporal_tls import tls_config
 from .workflows import AskWorkflow, BackfillLexicalWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
 
 
 async def connect() -> Client:
+    # mTLS through the Gateway (TLS passthrough to the frontend); scripts/temporal-client-cert.sh
+    # writes the client certificate this reads.
     addr = os.environ.get("TEMPORAL_ADDRESS", "temporal-api.aiops.localhost:443")
-    tls = None
-    if addr.endswith(":443"):
-        ca = Path(os.environ.get("AIOPS_CA", "~/.config/aiops-ca/ca.crt")).expanduser()
-        tls = TLSConfig(server_root_ca_cert=ca.read_bytes())
-    return await Client.connect(addr, namespace="default", tls=tls)
+    return await Client.connect(addr, namespace="default", tls=tls_config() or False,
+                                data_converter=data_converter(codec_from_env()))
 
 
 def workflow_id_for(path: str) -> str:

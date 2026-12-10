@@ -35,7 +35,7 @@ from .workflows import AskWorkflow, BackfillLexicalWorkflow, IngestDocumentWorkf
 async def connect() -> Client:
     # mTLS through the Gateway (TLS passthrough to the frontend); scripts/temporal-client-cert.sh
     # writes the client certificate this reads.
-    addr = os.environ.get("TEMPORAL_ADDRESS", "temporal-api.aiops.localhost:443")
+    addr = os.environ.get("TEMPORAL_ADDRESS", "temporal-api.localhost:443")
     return await Client.connect(addr, namespace="default", tls=tls_config() or False,
                                 data_converter=data_converter(codec_from_env()))
 

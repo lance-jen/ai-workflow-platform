@@ -33,11 +33,12 @@ spec:
                 values: [argocd, observability, temporal, kube-system, ai-platform, apps]
     # Temporal gRPC is passed through untouched: the frontend requires mTLS, so the CLI on this
     # Mac must present its own client certificate to it (Envoy cannot terminate and re-present).
-    # SNI picks this listener over the wildcard one above.
+    # Cilium refuses HTTPS and TLS-passthrough listeners on one port when their hostnames overlap,
+    # so this name is outside *.aiops.localhost (macOS resolves every *.localhost to 127.0.0.1).
     - name: temporal-api
       protocol: TLS
       port: 8443
-      hostname: temporal-api.aiops.localhost
+      hostname: temporal-api.localhost
       tls:
         mode: Passthrough
       allowedRoutes:

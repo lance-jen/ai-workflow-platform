@@ -116,7 +116,7 @@ metadata:
 spec:
   parentRefs:
     - { name: aiops, namespace: gateway, sectionName: temporal-api }
-  hostnames: ["temporal-api.aiops.localhost"]
+  hostnames: ["temporal-api.localhost"]
   rules:
     - backendRefs:
         - { name: temporal-frontend, port: 7233 }

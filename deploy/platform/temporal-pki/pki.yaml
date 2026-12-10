@@ -46,7 +46,7 @@ spec:
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }
 ---
-# The frontend: in-cluster name for workers, and temporal-api.aiops.localhost for the CLI on
+# The frontend: in-cluster name for workers, and temporal-api.localhost for the CLI on
 # this Mac (the Gateway passes TLS through, so the CLI checks this certificate itself).
 # The chart's own CLI pods (admintools, namespace job) present it as their client certificate.
 apiVersion: cert-manager.io/v1
@@ -61,7 +61,7 @@ spec:
     - temporal-frontend
     - temporal-frontend.temporal.svc
     - temporal-frontend.temporal.svc.cluster.local
-    - temporal-api.aiops.localhost
+    - temporal-api.localhost
   usages: [server auth, client auth, digital signature, key encipherment]
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }

@@ -85,7 +85,7 @@ uv run python -m rag.cli ask "etcd 要怎麼備份和還原？"
 | Prompt 把 `<context>` 當成資料<br/>Prompt treats `<context>` as data | 筆記對模型來說是不可信的輸入（OWASP LLM01 間接 prompt injection）<br/>Notes are untrusted input to the model (OWASP LLM01 indirect prompt injection) |
 | 這裡不用 LangGraph<br/>No LangGraph here | 流程是線性的，Temporal 已經負責編排；LangGraph 留給多步驟的 triage agent<br/>The flow is linear and Temporal already orchestrates it; LangGraph comes with the multi-step triage agent |
 | pgvector 放在既有的 CNPG 叢集<br/>pgvector in the existing CNPG cluster | 多一個資料庫，而不是多一套系統；extension 由 operator 安裝，`rag` role 不是 superuser<br/>One more database, not one more system; the operator installs the extension, and the `rag` role is not a superuser |
-| 可選的重新排序（`rag/rerank.py`）<br/>Optional reranking (`rag/rerank.py`) | 先多取 5 倍候選，再套每檔上限和關鍵字加分；拒答門檻仍用原始 cosine 分數。是否預設開啟由評估結果決定<br/>Over-fetch 5x, then apply a per-file cap and a keyword bonus; the refusal gate still uses the raw cosine score. Whether it is on by default is decided by the evaluation |
+| 可選的重新排序（`rag/rerank.py`）<br/>Optional reranking (`rag/rerank.py`) | 先多取 5 倍候選，再套每檔上限和關鍵字加分；拒答門檻仍用原始 cosine 分數。實測沒有改善，預設關閉（見評估）<br/>Over-fetch 5x, then apply a per-file cap and a keyword bonus; the refusal gate still uses the raw cosine score. Measured no better, so off by default (see Evaluation) |
 
 ## 安全 · Security
 
@@ -191,13 +191,50 @@ Median time per question is 21 s.
     *Real cross-domain noise:* for the CodeDeploy blue/green question, 5 of 6 sources were Kubernetes blue-green notes. Retrieval matches the pattern, not the product.
   - *標準答案少算：* Aurora 題被判為不可接受的來源，其實是談 Aurora 的模擬考頁面，標題是題號而不是主題。標題規則看不到它們，所以 precision 是下限。
     *Under-counted ground truth:* for Aurora, the "unacceptable" sources are mock-exam pages about Aurora whose headings are question numbers. The heading rule cannot see them, so precision is a lower bound.
-- **用這個評估集量測的改善 · Improvements measured with this set:**
-  - 每個檔案最多 2 個片段（`--max-per-file`）。
-    At most 2 chunks per file (`--max-per-file`).
-  - 問題中產品名稱的關鍵字加分（`--keyword-boost`）。
-    A keyword bonus for product names in the question (`--keyword-boost`).
-  - 之後可考慮：domain filter、cross-encoder reranker、標記模擬考頁面讓標準答案納入它們。
-    Later: a domain filter, a cross-encoder reranker, and marking mock-exam pages so the ground truth can include them.
+
+### 43 題版：重新排序實驗 · 43-question set: reranking experiment (2026-12-10)
+
+資料集 `rag-notes-eval-c159ecfb`，三組設定各跑一次，只改檢索方式：
+Dataset `rag-notes-eval-c159ecfb`, one run per setting; only retrieval changes:
+
+| 評估器 · Evaluator | baseline | 每檔最多 2 片段 · cap 2 per file | cap 2 + 關鍵字加分 · keyword 0.1 |
+|---|---|---|---|
+| `correct_behavior` (43) | **0.98** | 0.98 | 0.98 |
+| `retrieval_hit` (34) | **0.97** | 0.97 | 0.97 |
+| `source_precision` (34) | **0.61** | 0.56 | 0.57 |
+| `topic_coverage`（跨筆記 · cross-note, 3） | 1.00 | 1.00 | 1.00 |
+| `citation_valid` | 1.00 | 1.00 | 1.00 |
+| `refused_correctly`（範圍外 · out of scope, 9） | 0.67 | 0.67 | 0.67 |
+
+依題型的 `source_precision` · `source_precision` by question type:
+
+| 題型 · Kind | baseline | cap 2 | cap 2 + keyword |
+|---|---|---|---|
+| 基本 · basic (22) | 0.66 | 0.61 | 0.63 |
+| 換句話說 · paraphrase (5) | 0.43 | 0.37 | 0.37 |
+| 英文 · english (4) | 0.58 | 0.46 | 0.38 |
+| 跨筆記 · cross (3) | 0.61 | 0.61 | 0.72 |
+
+**結論：重新排序維持關閉（預設 `max_per_file=0`、`keyword_boost=0`）。**
+**Decision: reranking stays off (defaults `max_per_file=0`, `keyword_boost=0`).**
+
+- **命中率沒變，精確度反而下降。** 每檔上限把同一份相關筆記的片段擠掉，換進比較不相關的其他檔案；關鍵字加分只對跨筆記題有幫助，英文題反而變差。這正是評估集的用途：攔下一個「聽起來合理」但實測沒有效果的改動。
+  **Hit rate is unchanged and precision drops.** The per-file cap pushes out chunks of the one relevant note in favour of less relevant files; the keyword bonus helps only the cross-note questions and hurts the English ones. This is what the eval set is for: it stopped a change that sounded right but did not help.
+- **唯一答錯的題目是換句話說的 PDB 題**（「維護節點時，怎麼確保同一個服務不會一次被趕走太多副本？」）。最高分 0.66，但取回的是排程和電商筆記，沒有 PodDisruptionBudget。沒有關鍵字時，embedding 對不到正確的概念；三組設定都一樣。
+  **The only wrong answer is the paraphrased PDB question.** Top score 0.66, but it retrieved scheduling and e-commerce notes, not PodDisruptionBudget. Without the keyword the embedding misses the concept, in all three settings.
+- **陷阱題大多穿過門檻。** 4 題中有 3 題（gMSA 0.60、OpenShift SCC 0.61、Azure Front Door 0.67）分數高於 0.55，送進了 LLM；是模型自己回答「筆記中沒有這部分」才擋下。所以 `correct_behavior` 是 1.00，但不呼叫 LLM 就拒答的比例只有 1/4。分數門檻只擋得住完全無關的問題，擋不住技術上相近的問題。
+  **Most near-miss traps pass the threshold.** 3 of 4 (gMSA 0.60, OpenShift SCC 0.61, Azure Front Door 0.67) scored above 0.55 and reached the LLM; the model itself declined with "not in the notes". So `correct_behavior` is 1.00, but only 1 of 4 was refused without an LLM call. The score threshold stops unrelated questions, not technically similar ones.
+- **延遲數字不拿來比較：** 三組的中位數（19 s、10 s、13 s）主要反映 Mac mini 當下的負載和模型是否已載入，不是檢索方式。
+  **Latency is not compared:** the medians (19 s, 10 s, 13 s) mostly reflect the Mac mini's load and whether the model was warm, not retrieval.
+
+**下一步可以量測的改善 · Next improvements to measure:**
+
+| 中文 | English |
+|---|---|
+| **Hybrid 檢索：** 加上 BM25 / Postgres 全文檢索，和向量分數用 reciprocal rank fusion 合併，針對沒有關鍵字的換句話說題和產品名稱。 | **Hybrid retrieval:** add BM25 / Postgres full-text search and merge with the vector score by reciprocal rank fusion, for paraphrases and product names. |
+| **Cross-encoder reranker**（例如 bge-reranker）取代關鍵字加分。 | A **cross-encoder reranker** (e.g. bge-reranker) instead of the keyword bonus. |
+| **陷阱題的第二道關卡：** 讓模型先判斷「上下文是否回答了問題」再生成，量測 `refused_correctly` 和延遲的取捨。 | **A second gate for near-misses:** have the model judge "does the context answer the question?" before generating; measure the trade-off between `refused_correctly` and latency. |
+| **多跑幾次取平均：** 現在每組只跑一次，0.05 以內的差異可能是雜訊。 | **Repeat runs:** each setting ran once, so differences under 0.05 may be noise. |
 
 ## 建置與部署 · Build and deploy
 

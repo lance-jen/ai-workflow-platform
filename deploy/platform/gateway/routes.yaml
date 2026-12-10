@@ -108,7 +108,7 @@ spec:
 # Temporal frontend gRPC for the CLI and SDKs on this Mac, TLS passed through to the frontend
 # (mTLS; client certificate from scripts/temporal-client-cert.sh):
 #   source scripts/temporal-env.sh && temporal workflow list
-apiVersion: gateway.networking.k8s.io/v1alpha2
+apiVersion: gateway.networking.k8s.io/v1
 kind: TLSRoute
 metadata:
   name: temporal-api

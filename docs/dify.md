@@ -78,8 +78,8 @@ The chart renders its own Secrets from values. To keep plaintext out of Git:
 | 入口 · Ingress | 只有 Gateway（Cilium entity `ingress`）能連 nginx 8080 · only the Gateway reaches nginx on 8080 |
 | 資料庫 · Database | 只有 api、worker、beat、plugin-daemon 能連 Postgres 5432，且 `sslmode=require` · only these four reach Postgres, over TLS |
 | 模型 · Models | 只有 plugin-daemon 能連 LiteLLM，且要用 Dify 自己的 virtual key · only the plugin daemon reaches LiteLLM, with Dify's own key |
-| 對外 · Internet | 只允許 `marketplace.dify.ai`、`*.dify.ai`、PyPI（FQDN 政策，安裝外掛用） · only the marketplace and PyPI, by FQDN, for plugin installs |
-| SSRF | HTTP Request 節點和 sandbox 都經過 squid；squid 白名單只有 RAG API，其他（含叢集內服務）回 403 · HTTP nodes and the sandbox go through squid, which allows the RAG API only |
+| 對外 · Internet | api、worker、plugin-daemon 只能連 `marketplace.dify.ai` 和 PyPI；SSRF proxy 另可連 marketplace 的套件 bucket（Cloudflare R2，下載外掛用）。刻意不開 `*.dify.ai`，所以 Dify 送往 `otel.dify.ai` 的遙測會被擋 · api, worker and plugin daemon reach only `marketplace.dify.ai` and PyPI; the SSRF proxy also reaches the marketplace's package bucket (Cloudflare R2, for plugin downloads). `*.dify.ai` is deliberately not allowed, so Dify's telemetry to `otel.dify.ai` is blocked |
+| SSRF | HTTP Request 節點（在 Celery worker 執行）和 sandbox 都經過 squid；squid 白名單只有 RAG API 和外掛下載，其他（含叢集內服務）回 403 · HTTP Request nodes (run by the Celery worker) and the sandbox go through squid, which allows only the RAG API and plugin downloads |
 | RAG API | NetworkPolicy 只收 ssrf-proxy 的連線，仍要 Bearer token；Temporal 用獨立的 client 憑證 `rag-api`（mTLS） · only the SSRF proxy may connect, a bearer token is still required, and it has its own Temporal client certificate |
 | Admission | 映像檔 tag 全部固定（chart 預設的 `nginx:latest`、`ubuntu/squid:latest` 已改掉），每個容器都有記憶體上限 · all image tags pinned, every container has a memory limit |
 
@@ -153,3 +153,16 @@ Authorization: Bearer <RAG_API_TOKEN>
 
 Docker Desktop VM 為此從 11.7 GB 調到約 15.6 GB。見 [capacity.md](capacity.md)。
 The Docker Desktop VM was raised from 11.7 GB to about 15.6 GB for this. See [capacity.md](capacity.md).
+
+## 6. 部署時踩到的坑 · Lessons from the rollout (2026-12-11)
+
+| 現象 · Symptom | 原因與修正 · Cause and fix |
+|---|---|
+| squid 啟動就 OOMKilled · squid OOMKilled at start | 依容器的 fd 上限（約 100 萬）配置記憶體；設 `max_filedescriptors 1024`。<br/>It sizes tables by the container's fd limit (~1M); set `max_filedescriptors 1024`. |
+| 經 squid 到 RAG API 得到 404 · 404 from the RAG API through squid | chart 把 sandbox 設成 originserver `cache_peer`，所有請求都送去 sandbox；加 `always_direct allow rag_api`。<br/>The chart declares the sandbox as an originserver `cache_peer`, so every request went there; add `always_direct allow rag_api`. |
+| 外掛安裝失敗 · Plugin install failed | dify-api 經 SSRF proxy 下載外掛，白名單只有 RAG API；加上 marketplace 和它的 R2 bucket（squid 與 FQDN 政策都要）。<br/>dify-api downloads plugins through the SSRF proxy, which allowed only the RAG API; allow the marketplace and its R2 bucket (in squid and in the FQDN policy). |
+| Chatflow 的 HTTP 節點逾時 · HTTP node timed out | Dify 1.20 由 Celery worker 執行 workflow，但 chart 只在 api 設 SSRF proxy；worker 直連 rag-api 被 NetworkPolicy 擋下。把 `SSRF_PROXY_HTTP(S)_URL` 也加到 worker 和 beat。<br/>Dify 1.20 runs workflows in the Celery worker, but the chart sets the SSRF proxy only on the api; the worker went direct and NetworkPolicy dropped it. Add `SSRF_PROXY_HTTP(S)_URL` to the worker and beat too. |
+| beat OOMKilled | Celery beat 會載入整個 Dify 程式；384 MiB → 640 MiB。<br/>Celery beat imports the whole Dify app; 384 MiB → 640 MiB. |
+
+**驗證結果 · Verified (2026-12-11):** 在 Dify 預覽中問「NetworkPolicy 預設拒絕要怎麼寫？」，經 worker → squid → rag-api → Temporal `AskWorkflow`，約 19 秒回答並附 6 個來源。
+Asking "NetworkPolicy 預設拒絕要怎麼寫？" in the Dify preview went worker → squid → rag-api → Temporal `AskWorkflow` and answered in ~19 s with 6 sources.

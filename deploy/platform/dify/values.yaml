@@ -45,6 +45,10 @@ x-secret-env: &secretEnv
   - {name: SQLALCHEMY_POOL_SIZE, value: "5"}
   - {name: SQLALCHEMY_MAX_OVERFLOW, value: "5"}
   - {name: DB_EXTRAS, value: "sslmode=require"}   # Postgres over TLS, like every other client
+  # Workflows (HTTP Request nodes) run in the Celery worker, but the chart sets the SSRF proxy
+  # only on the api: without these the worker goes direct and NetworkPolicy drops it (timeout).
+  - {name: SSRF_PROXY_HTTP_URL, value: "http://dify-ssrf-proxy:3128"}
+  - {name: SSRF_PROXY_HTTPS_URL, value: "http://dify-ssrf-proxy:3128"}
 
 api:
   resources:

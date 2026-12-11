@@ -15,3 +15,6 @@ data:
     acl rag_api dstdomain rag-api.apps.svc.cluster.local rag-api.apps.svc
     acl rag_api_port port 8082
     http_access allow rag_api rag_api_port
+    # The chart declares the code sandbox as an originserver cache_peer, which squid would use
+    # for every request; go direct to the RAG API instead.
+    always_direct allow rag_api

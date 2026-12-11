@@ -34,7 +34,12 @@ flowchart TB
       subgraph NS_A["ns apps"]
         RAG["rag-worker<br/>Python Temporal worker"]
         CODEC["temporal-codec<br/>AES-256-GCM codec server"]
+        RAPI["rag-api<br/>HTTP to AskWorkflow, mTLS client"]
         TRI["triage-agent<br/>RBAC only, planned"]
+      end
+      subgraph NS_D["ns dify"]
+        DIFY["Dify api, worker, web,<br/>plugin-daemon, sandbox, redis"]
+        SQ["ssrf-proxy squid<br/>allow-list: rag-api only"]
       end
       subgraph NS_AI["ns ai-platform"]
         LLM["LiteLLM<br/>virtual keys, budget, rpm"]
@@ -62,6 +67,12 @@ flowchart TB
   GW -->|passthrough, client cert| TF
   GW -->|decode / encode| CODEC
   GW --> LLM
+  GW -->|dify.aiops.localhost| DIFY
+  DIFY -->|plugin, own virtual key| LLM
+  DIFY -->|HTTP Request node| SQ
+  SQ -->|Bearer token| RAPI
+  RAPI -->|start AskWorkflow, mTLS| TF
+  DIFY -->|SQL over TLS| PG
   GW --> OBS
   GW --> ARGO
   TW -->|mTLS| TF
@@ -84,7 +95,8 @@ flowchart TB
 - **Temporal gRPC 走 TLS passthrough：** Gateway 不解密，客戶端憑證直接送到 frontend 驗證。
 - **Worker 是主動拉（pull）：** rag-worker 長輪詢（long poll）task queue `rag`，Temporal 不需要連到 worker，所以 worker 沒有 Service。
 - **推論在叢集外：** LiteLLM 經 ExternalName Service 和 SSH tunnel 到 Mac mini 上的 Ollama，Ollama 不對區網開放。
-- **刻意不對外公開：** Postgres、Loki、OTel Collector、Ollama。
+- **Dify 是低程式碼層：** 模型走 LiteLLM（Dify 自己的 virtual key），知識問答由 HTTP Request 節點經 squid SSRF proxy 呼叫 rag-api，再由 Temporal 執行 `AskWorkflow`，見 [dify.md](dify.md)。
+- **刻意不對外公開：** Postgres、Loki、OTel Collector、Ollama、rag-api。
 
 **English**
 
@@ -92,7 +104,8 @@ flowchart TB
 - **Temporal gRPC uses TLS passthrough:** the Gateway does not terminate TLS, so the client certificate reaches the frontend, which verifies it.
 - **Workers pull:** rag-worker long-polls the `rag` task queue. Temporal never connects to the worker, so the worker has no Service.
 - **Inference runs outside the cluster:** LiteLLM reaches Ollama on the Mac mini through an ExternalName Service and an SSH tunnel; Ollama is not exposed on the LAN.
-- **Not exposed on purpose:** Postgres, Loki, the OTel Collector and Ollama.
+- **Dify is the low-code layer:** models go through LiteLLM (Dify's own virtual key); for knowledge Q&A an HTTP Request node calls rag-api through the squid SSRF proxy, and Temporal runs `AskWorkflow`. See [dify.md](dify.md).
+- **Not exposed on purpose:** Postgres, Loki, the OTel Collector, Ollama and rag-api.
 
 ---
 
@@ -110,11 +123,13 @@ flowchart TB
   end
   subgraph L3["3. 網路 · Network"]
     N1["default-deny NetworkPolicy per namespace"]
-    N2["CiliumNetworkPolicy: Gateway only via entity ingress"]
+    N2["CiliumNetworkPolicy: Gateway only via entity ingress;<br/>FQDN egress allow-lists"]
+    N4["Dify SSRF proxy: HTTP nodes reach the RAG API only"]
     N3["WireGuard node-to-node encryption"]
   end
   subgraph L4["4. 身分 · Identity"]
     I1["Temporal mTLS: frontend requires client cert<br/>signed by temporal-ca"]
+    I4["RAG API bearer token for Dify"]
     I2["LiteLLM virtual key per workload:<br/>model allow-list, budget, rpm"]
     I3["least-privilege ServiceAccount RBAC"]
   end
@@ -264,7 +279,8 @@ flowchart LR
   W0 --> W1["wave 1<br/>CNPG operator, Falco, Gateway,<br/>kube-prometheus-stack, temporal-pki"]
   W1 --> W2["wave 2<br/>Postgres, Loki, OTel, Phoenix"]
   W2 --> W3["wave 3<br/>Temporal, Alloy, dashboards"]
-  W3 --> W4["wave 4<br/>LiteLLM, rag-worker,<br/>codec server, triage-agent RBAC"]
+  W3 --> W4["wave 4<br/>LiteLLM, rag-worker, rag-api,<br/>codec server, triage-agent RBAC"]
+  W4 --> W5["wave 5<br/>Dify"]
   IMG["scripts/build-workers.sh<br/>tests, docker build, kind load"] -.-> W4
   SEAL["scripts/seal-secrets.sh<br/>kubeseal"] -.->|SealedSecret YAML| GH
 ```
@@ -283,4 +299,4 @@ flowchart LR
 
 ---
 
-相關文件 · Related: [overview.md](overview.md) · [security.md](security.md) · [rag.md](rag.md) · [access.md](access.md) · [capacity.md](capacity.md)
+相關文件 · Related: [overview.md](overview.md) · [dify.md](dify.md) · [security.md](security.md) · [rag.md](rag.md) · [access.md](access.md) · [capacity.md](capacity.md)

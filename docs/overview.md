@@ -185,7 +185,8 @@ flowchart LR
 | 1 | CloudNativePG operator, Falco, Gateway, kube-prometheus-stack |
 | 2 | Postgres clusters (Temporal DB, `rag`), Loki, OTel Collector, Phoenix |
 | 3 | Temporal Server, Alloy, Grafana dashboards |
-| 4 | LiteLLM; workloads `rag-worker` (running) and `triage-agent` (RBAC only, planned) |
+| 4 | LiteLLM; workloads `rag-worker` and `rag-api` (running) and `triage-agent` (RBAC only, planned) |
+| 5 | Dify (low-code apps on top of LiteLLM and the RAG API) |
 
 ---
 
@@ -202,6 +203,7 @@ flowchart LR
 | **OTel Collector** | 收 traces/metrics，只保留 `gen_ai.*` 標籤，避免高基數。<br/>Receives traces and metrics; keeps only `gen_ai.*` labels to avoid high cardinality. |
 | **Prometheus / Grafana / Loki** | 指標、儀表板（含 RAG 儀表板）、日誌。<br/>Metrics, dashboards (including the RAG dashboard) and logs. |
 | **Phoenix** | LLM trace（OpenInference RETRIEVER span）、Playground、評估資料集與實驗。<br/>LLM traces (OpenInference RETRIEVER spans), playground, eval datasets and experiments. |
+| **Dify** | 低程式碼前端與編排層：模型走 LiteLLM，知識問答經 RAG API 呼叫 Temporal `AskWorkflow`，見 [dify.md](dify.md)。<br/>Low-code front end and orchestration layer: models through LiteLLM, knowledge Q&A through the RAG API into Temporal `AskWorkflow`; see [dify.md](dify.md). |
 | **Kyverno, VAP, Falco, Sealed Secrets** | 準入控制、執行期偵測、加密後才進 Git 的 secret。<br/>Admission control, runtime detection, secrets that reach Git only encrypted. |
 
 ---

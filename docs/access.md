@@ -20,6 +20,7 @@ One HTTPS entry point, no `kubectl port-forward`:
 | Temporal UI | https://temporal.aiops.localhost | 無 · none |
 | Temporal gRPC（CLI、SDK · CLI, SDKs） | `temporal-api.localhost:443`（TLS passthrough） | mTLS client 憑證 · client certificate：先跑 · first run `scripts/temporal-client-cert.sh`，再 · then `source scripts/temporal-env.sh && temporal workflow list` |
 | Temporal codec server（UI 解密 · UI decryption） | https://temporal-codec.aiops.localhost | 無；瀏覽器必須信任本機 CA · none; the browser must trust the local CA |
+| Dify（低程式碼 LLM 應用 · low-code LLM apps） | https://dify.aiops.localhost | 第一次到 `/install` 自己建立管理員帳號 · create the admin account yourself at `/install` the first time。見 · see [dify.md](dify.md) |
 | Prometheus | https://prometheus.aiops.localhost | 無 · none |
 | Alertmanager | https://alertmanager.aiops.localhost | 無 · none |
 | Hubble UI（網路流量 · network flows） | https://hubble.aiops.localhost | 無 · none |
@@ -29,6 +30,8 @@ All `kubectl` commands use `--context kind-aiops`.
 
 **刻意不公開 · Not exposed on purpose:**
 - **Postgres**
+- **RAG API：** 只有 Dify 的 SSRF proxy 能呼叫。
+  Only Dify's SSRF proxy may call it.
 - **Loki：** 透過 Grafana 查詢。
   Query it through Grafana.
 - **OTel Collector**

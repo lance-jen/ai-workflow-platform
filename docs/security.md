@@ -14,10 +14,11 @@ Defense in depth across four layers. Status: **done** = manifest in this repo an
   - 讀取 Secret
   - exec
   - 沒有 worker 標籤或沒有 client 憑證就連 Temporal
+  - Dify 繞過 SSRF proxy 連 RAG API、連外網或 LiteLLM
 - **嘗試該被允許的操作。**
 - **最後檢查 audit log。**
 
-最近一次執行：43 通過，0 失敗（2026-12-10）。
+最近一次執行：54 通過，0 失敗（2026-12-11）。
 
 Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be denied:**
@@ -30,10 +31,11 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It:
   - Secret reads
   - exec
   - reaching Temporal without the worker label or a client certificate
+  - Dify reaching the RAG API around its SSRF proxy, the internet or LiteLLM
 - **tries what should be allowed.**
 - **checks the audit log.**
 
-Last run: 43 passed, 0 failed (2026-12-10).
+Last run: 54 passed, 0 failed (2026-12-11).
 
 ## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
 
@@ -69,6 +71,7 @@ Last run: 43 passed, 0 failed (2026-12-10).
 | 網路層：`temporal` namespace 預設拒絕 ingress；只有 `apps` 中帶 `aiops/role: temporal-worker` 標籤的 Pod 能連 frontend 7233，其他 namespace 一律擋下（`security-baseline/netpol-temporal.yaml`）<br/>Network: default-deny ingress in `temporal`; only Pods labelled `aiops/role: temporal-worker` in `apps` reach the frontend on 7233, every other namespace is blocked (`security-baseline/netpol-temporal.yaml`) | done |
 | mTLS：cert-manager 簽發私有 CA 和憑證（internode、frontend、Web UI、rag-worker、本機 CLI），frontend `requireClientAuth`；沒有憑證的 client 在 TLS 握手就被拒。CLI 經 Gateway TLS passthrough（`temporal-api.localhost`）直接出示自己的憑證（`temporal-pki/`、`temporal/values.yaml`）<br/>mTLS: cert-manager issues a private CA and certificates (internode, frontend, Web UI, rag-worker, local CLI); the frontend sets `requireClientAuth`, so a client without a certificate is refused during the TLS handshake. The CLI presents its own certificate through Gateway TLS passthrough (`temporal-api.localhost`) (`temporal-pki/`, `temporal/values.yaml`) | done |
 | Payload 加密：AES-256-GCM codec（`workers/rag/codec.py`），key id 綁成 associated data，支援多把金鑰輪替；金鑰是 SealedSecret。Temporal 歷史和 Postgres 裡只有密文；Web UI 透過 codec server（`temporal-codec.aiops.localhost`，路由放在 `temporal` namespace，用 ReferenceGrant 指向 `apps` 的 Service）解密。模型、LiteLLM 和 Phoenix trace 那段仍是明文，見 LLM02<br/>Payload encryption: AES-256-GCM codec (`workers/rag/codec.py`), key id bound as associated data, multi-key rotation; the key is a SealedSecret. Temporal history and Postgres hold only ciphertext; the Web UI decrypts through the codec server (`temporal-codec.aiops.localhost`, route in the `temporal` namespace with a ReferenceGrant to the Service in `apps`). The model, LiteLLM and Phoenix traces still see plaintext, see LLM02 | done |
+| 外部呼叫端：Dify 只能經 RAG API（`workers/rag/api.py`）啟動 `AskWorkflow`。RAG API 有自己的 client 憑證（CN `rag-api`，標籤 `aiops/role: temporal-client`，只能連 frontend），只收 Dify SSRF proxy 的連線，且要 Bearer token。見 [dify.md](dify.md)<br/>External callers: Dify starts `AskWorkflow` only through the RAG API (`workers/rag/api.py`). The RAG API has its own client certificate (CN `rag-api`, label `aiops/role: temporal-client`, frontend only), accepts connections only from Dify's SSRF proxy, and requires a bearer token. See [dify.md](dify.md) | done |
 | Workflow 歷史作為每個 agent 決策和人工核准的稽核紀錄<br/>Workflow history as the audit trail of every agent decision and human approval | planned (week 4) |
 
 ## 4. LLM 應用 · LLM application (OWASP Top 10 for LLM Applications 2025)

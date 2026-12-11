@@ -30,7 +30,8 @@ GitHub repo（唯一事實來源 · source of truth）
        -10..-1  AppProjects、Gateway API CRDs、Cilium、安全基線 · security baseline
        0..1     admission policies、Kyverno、Sealed Secrets、CNPG operator、Falco、Gateway、kube-prometheus-stack
        2..3     Postgres、Loki、OTel Collector、Phoenix、Temporal、Alloy、dashboards
-       4        LiteLLM、rag-worker、triage-agent (RBAC)
+       4        LiteLLM、rag-worker、rag-api、triage-agent (RBAC)
+       5        Dify
 
 kind cluster "aiops" --(ExternalName "ollama")--> 筆電 · laptop 127.0.0.1:11434 --SSH--> Mac mini (Ollama)
 ```
@@ -40,7 +41,10 @@ kind cluster "aiops" --(ExternalName "ollama")--> 筆電 · laptop 127.0.0.1:114
 1. **學習筆記 RAG 助理 · Study-notes RAG assistant**（運作中 · running，[docs/rag.md](docs/rag.md)）
    - Temporal workflow 把 Markdown 筆記匯入 pgvector，回答時附引用；筆記沒涵蓋的問題不呼叫 LLM 直接拒答；Phoenix 評估集量測品質。
    - Temporal workflows ingest Markdown notes into pgvector and answer with citations; questions the notes do not cover are refused without calling the LLM; a Phoenix evaluation set measures quality.
-2. **Kubernetes 告警分流 agent · Kubernetes alert-triage agent**（規劃中 · planned）
+2. **Dify 低程式碼應用 · Dify low-code apps**（運作中 · running，[docs/dify.md](docs/dify.md)）
+   - Dify Chatflow 經 SSRF proxy 呼叫 RAG API，由 Temporal 執行問答；模型走 LiteLLM，用 Dify 自己的 virtual key。
+   - A Dify Chatflow calls the RAG API through an SSRF proxy, and Temporal runs the Q&A; models go through LiteLLM with Dify's own virtual key.
+3. **Kubernetes 告警分流 agent · Kubernetes alert-triage agent**（規劃中 · planned）
    - Alertmanager webhook 啟動 Temporal workflow，agent 用唯讀工具調查，任何修復動作都要等人工核准。
    - An Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
 

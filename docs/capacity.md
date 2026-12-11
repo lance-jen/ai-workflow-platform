@@ -42,7 +42,7 @@ Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 12
 | Control plane（含 audit 的 apiserver、etcd、controller-manager、scheduler） | 實測約 1.2-1.6 GiB；apiserver 兩天內從 0.8 長到 1.2 GiB（Cilium/Kyverno/Argo CD CRD 的 watch cache）<br/>~1.2-1.6 GiB measured; the apiserver alone grew from 0.8 to 1.2 GiB over two days (watch cache for Cilium/Kyverno/Argo CD CRDs) |
 | Cilium agents (2) + operator + Hubble | 實測 · measured ~1.3 GiB |
 | Falco (2) + sidekick | 實測 · measured ~0.5 GiB |
-| Argo CD | 20 個 Application 實測約 0.7 GiB（controller 在 512 MiB 被 OOMKill 後調到 1 GiB）<br/>~0.7 GiB measured with 20 Applications (controller limit raised to 1 GiB after an OOMKill at 512 MiB) |
+| Argo CD | 20 個 Application 實測約 0.7 GiB；controller 上限 512 MiB → 1 GiB → 1.5 GiB（28 個 Application、7 個同時同步時在 1 GiB 被 OOMKill）<br/>~0.7 GiB measured with 20 Applications; controller limit 512 MiB → 1 GiB → 1.5 GiB (OOMKilled at 1 GiB with 28 Applications, 7 syncing at once) |
 | Kyverno（只跑 admission controller · admission controller only） | ~0.15 GiB |
 | Sealed Secrets, metrics-server | ~0.1 GiB |
 | 每個節點的 kubelet、containerd、page cache · kubelet, containerd, page cache per node | 各約 · each ~0.8 GiB |
@@ -55,7 +55,9 @@ Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 12
 | Workers (2) | 規劃 · planned ~0.5 GiB |
 | **2026-12-10 實測（不含 LiteLLM 和 worker）· Measured 2026-12-10 (everything but LiteLLM and workers)** | **Pod 約 7.0 GiB，節點約 8.3 GiB；單 kube-apiserver 1.7 GiB · ~7.0 GiB pods, ~8.3 GiB nodes; kube-apiserver alone 1.7 GiB** |
 | **2026-12-10 實測（含 LiteLLM 和 Gateway）· Measured 2026-12-10 with LiteLLM and the Gateway** | **節點約 9.0 / 11.7 GiB；筆電 54 % 可用 · ~9.0 GiB nodes of 11.7; laptop 54 % free** |
-| **全部建好 · Full build-out** | **節點約 · nodes ~9.5 GiB** |
+| Dify（api、worker、beat、web、proxy、sandbox、ssrf-proxy、plugin-daemon、redis）+ rag-api | 2026-12-11 閒置實測約 1.8 GiB（api 0.6、worker 0.4，其餘各 < 0.15）；上限合計約 5 GiB<br/>~1.8 GiB measured idle on 2026-12-11 (api 0.6, worker 0.4, the rest < 0.15 each); limits add up to ~5 GiB |
+| **2026-12-11 實測（含 Dify）· Measured 2026-12-11 with Dify** | **節點約 11.5 / 15.6 GiB；Docker VM 從 11.7 調到 15.6 GiB · ~11.5 GiB nodes of 15.6; Docker VM raised from 11.7 to 15.6 GiB** |
+| **全部建好 · Full build-out** | **節點約 · nodes ~12 GiB** |
 
 ## 已經做的節省 · Savings already taken
 

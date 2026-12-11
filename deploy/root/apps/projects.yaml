@@ -8,7 +8,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-10"
 spec:
-  description: Cluster services (CNI, security, Temporal, observability, LiteLLM)
+  description: Cluster services (CNI, security, Temporal, observability, LiteLLM, Dify)
   sourceRepos:
     - https://github.com/lance-jen/ai-workflow-platform.git
     - https://helm.cilium.io
@@ -24,6 +24,7 @@ spec:
     - registry-1.docker.io/arizephoenix
     - https://go.temporal.io/helm-charts
     - ghcr.io/berriai
+    - https://borispolonsky.github.io/dify-helm
     - https://github.com/kubernetes-sigs/gateway-api.git
   destinations:
     - {server: 'https://kubernetes.default.svc', namespace: "*"}

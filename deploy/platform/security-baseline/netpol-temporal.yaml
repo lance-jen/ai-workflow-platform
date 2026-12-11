@@ -43,8 +43,8 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: apps
           podSelector:
-            matchLabels:
-              aiops/role: temporal-worker
+            matchExpressions:
+              - { key: aiops/role, operator: In, values: [temporal-worker, temporal-client] }
       ports:
         - { protocol: TCP, port: 7233 }
 ---

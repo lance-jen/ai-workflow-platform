@@ -1,0 +1,162 @@
+# Dify 1.20 (community chart BorisPolonsky/dify-helm 0.41.0), namespace dify. docs/dify.md.
+#
+# Role in the platform: the low-code front end and orchestration layer. Its apps call
+#   - models through LiteLLM (OpenAI-API-compatible plugin, Dify's own virtual key), and
+#   - the study-notes RAG through the RAG API (Temporal AskWorkflow) with an HTTP Request node.
+# Dify keeps no model and no notes of its own.
+#
+# Secrets: the chart renders its own Secrets from values, so every value below that the chart
+# would put there is a placeholder. The real ones come from the SealedSecret dify-credentials
+# (scripts/seal-secrets.sh) through extraEnv: an `env` entry wins over the same name in
+# `envFrom`, so the placeholders are never used.
+# Data: the shared CloudNativePG cluster (role dify; databases dify with pgvector, dify_plugin).
+# Not deployed: bundled Postgres and Weaviate (replaced above), agent backend and local
+# sandbox (new 1.20 agent runtime, not needed here).
+
+global:
+  appSecretKey: "unused-see-dify-credentials"
+  internalApiKey: ""
+  marketplace:
+    enabled: true
+
+image:
+  proxy: {repository: nginx, tag: "1.30.9-alpine"}                   # chart default is :latest
+  ssrfProxy: {repository: ubuntu/squid, tag: "7.2-26.04_stable"}     # chart default is :latest
+
+x-secret-env: &secretEnv
+  - name: SECRET_KEY
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: SECRET_KEY}}
+  - name: DB_PASSWORD
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: DB_PASSWORD}}
+  - name: PGVECTOR_PASSWORD
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: DB_PASSWORD}}
+  - name: REDIS_PASSWORD
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: REDIS_PASSWORD}}
+  - name: CELERY_BROKER_URL
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: CELERY_BROKER_URL}}
+  - name: CODE_EXECUTION_API_KEY
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: SANDBOX_API_KEY}}
+  - name: PLUGIN_DAEMON_KEY
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: PLUGIN_DAEMON_KEY}}
+  - name: INNER_API_KEY_FOR_PLUGIN
+    valueFrom: {secretKeyRef: {name: dify-credentials, key: PLUGIN_INNER_API_KEY}}
+  - {name: CHECK_UPDATE_URL, value: ""}
+  # Small pools: one shared Postgres (max_connections 100, role limit 40).
+  - {name: SQLALCHEMY_POOL_SIZE, value: "5"}
+  - {name: SQLALCHEMY_MAX_OVERFLOW, value: "5"}
+  - {name: DB_EXTRAS, value: "sslmode=require"}   # Postgres over TLS, like every other client
+
+api:
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 1Gi}
+  extraEnv: *secretEnv
+  persistence:
+    persistentVolumeClaim: {accessModes: ReadWriteOnce, size: 2Gi}
+
+worker:
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 1Gi}
+  extraEnv: *secretEnv
+
+beat:
+  resources:
+    requests: {cpu: 10m, memory: 128Mi}
+    limits: {memory: 384Mi}
+  extraEnv: *secretEnv
+
+web:
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 384Mi}
+
+proxy:
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}
+
+sandbox:
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  extraEnv:
+    - {name: WORKER_TIMEOUT, value: "15"}
+    - name: API_KEY
+      valueFrom: {secretKeyRef: {name: dify-credentials, key: SANDBOX_API_KEY}}
+
+# Every HTTP Request node (and the code sandbox) goes out through this squid. The chart's
+# squid.conf denies everything except what /etc/squid/conf.d allows, and the only rule there
+# allows the RAG API (ConfigMap dify-ssrf-allowlist, deploy/platform/dify/extra).
+ssrfProxy:
+  enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+  extraVolumes:
+    - name: allowlist
+      configMap: {name: dify-ssrf-allowlist}
+  extraVolumeMounts:
+    - {name: allowlist, mountPath: /etc/squid/conf.d, readOnly: true}
+
+pluginDaemon:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  extraEnv:
+    - name: DB_PASSWORD
+      valueFrom: {secretKeyRef: {name: dify-credentials, key: DB_PASSWORD}}
+    - name: REDIS_PASSWORD
+      valueFrom: {secretKeyRef: {name: dify-credentials, key: REDIS_PASSWORD}}
+    - name: SERVER_KEY
+      valueFrom: {secretKeyRef: {name: dify-credentials, key: PLUGIN_DAEMON_KEY}}
+    - name: DIFY_INNER_API_KEY
+      valueFrom: {secretKeyRef: {name: dify-credentials, key: PLUGIN_INNER_API_KEY}}
+    - {name: DB_SSL_MODE, value: require}
+    - {name: DB_MAX_OPEN_CONNS, value: "5"}
+    - {name: DB_MAX_IDLE_CONNS, value: "2"}
+  persistence:
+    persistentVolumeClaim: {accessModes: ReadWriteOnce, size: 2Gi}
+
+agentBackend: {enabled: false}
+localSandbox: {enabled: false}
+apiWebsocket: {enabled: false}
+
+postgresql: {enabled: false}
+weaviate: {enabled: false}
+
+externalPostgres:
+  enabled: true
+  address: temporal-pg-rw.database.svc
+  port: 5432
+  username: dify
+  password: "unused-see-dify-credentials"
+  database: {api: dify, pluginDaemon: dify_plugin}
+
+externalPgvector:
+  enabled: true
+  address: temporal-pg-rw.database.svc
+  port: 5432
+  username: dify
+  password: "unused-see-dify-credentials"
+  dbName: dify
+
+redis:
+  enabled: true
+  architecture: standalone
+  auth:
+    enabled: true
+    existingSecret: dify-credentials
+    existingSecretPasswordKey: REDIS_PASSWORD
+  master:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+    persistence: {size: 1Gi}
+
+ingress: {enabled: false}
+httproute:
+  enabled: true
+  parentRefs:
+    - {name: aiops, namespace: gateway, sectionName: https}
+  hostnames: ["dify.aiops.localhost"]

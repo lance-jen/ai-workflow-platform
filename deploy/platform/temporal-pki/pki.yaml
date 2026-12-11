@@ -92,6 +92,19 @@ spec:
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }
 ---
+# The RAG HTTP API for Dify (deploy/apps/rag-worker/rag-api.yaml): a Temporal client only.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rag-api-temporal-client
+  namespace: apps
+spec:
+  secretName: rag-api-temporal-client-tls
+  commonName: rag-api
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
 # The CLI, ingest and eval scripts on this Mac. scripts/temporal-client-cert.sh copies it to
 # ~/.config/aiops-ca/temporal/ (mode 600).
 apiVersion: cert-manager.io/v1

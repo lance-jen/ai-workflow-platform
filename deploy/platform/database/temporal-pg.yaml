@@ -1,6 +1,7 @@
 # One Postgres instance (laptop memory) with one role and database per application:
 #   temporal -> temporal, temporal_visibility      litellm -> litellm (keys, budgets, spend)
 #   rag -> rag (pgvector: study-notes chunks and embeddings)
+#   dify -> dify (app data + pgvector knowledge bases), dify_plugin (plugin daemon)
 # Each role owns only its own database and cannot read the other's tables (checked by
 # scripts/verify-security.sh). Credentials are SealedSecrets
 # (scripts/seal-secrets.sh).
@@ -29,6 +30,12 @@ spec:
         connectionLimit: 20
         passwordSecret:
           name: rag-db-credentials
+      - name: dify
+        ensure: present
+        login: true
+        connectionLimit: 40
+        passwordSecret:
+          name: dify-db-credentials
   postgresql:
     parameters:
       max_connections: "100"
@@ -66,6 +73,31 @@ spec:
   extensions:
     - name: vector                     # installed by the operator; the rag role is not superuser
       ensure: present
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: dify
+  namespace: database
+spec:
+  cluster:
+    name: temporal-pg
+  name: dify
+  owner: dify
+  extensions:
+    - name: vector
+      ensure: present
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: dify-plugin
+  namespace: database
+spec:
+  cluster:
+    name: temporal-pg
+  name: dify_plugin
+  owner: dify
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

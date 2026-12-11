@@ -68,4 +68,26 @@ seal apps rag-db-credentials "$out/apps-rag-db-credentials.yaml" -- \
 seal apps temporal-payload-keys "$out/apps-temporal-payload-keys.yaml" -- \
   generic temporal-payload-keys \
   --from-literal=TEMPORAL_PAYLOAD_KEYS="k$(date +%Y%m%d):$(openssl rand -base64 32)"
-unset db_password litellm_db_password rag_db_password
+
+# Dify (deploy/platform/dify): its database role, and every secret the chart would otherwise
+# render from values. The Redis password is also inside the Celery broker URL.
+dify_db_password=$(rand 32)
+dify_redis_password=$(rand 32)
+seal database dify-db-credentials "$out/database-dify-db-credentials.yaml" -- \
+  generic dify-db-credentials --type=kubernetes.io/basic-auth \
+  --from-literal=username=dify --from-literal=password="$dify_db_password"
+seal dify dify-credentials "$out/dify-dify-credentials.yaml" -- \
+  generic dify-credentials \
+  --from-literal=SECRET_KEY="$(rand 48)" \
+  --from-literal=DB_PASSWORD="$dify_db_password" \
+  --from-literal=REDIS_PASSWORD="$dify_redis_password" \
+  --from-literal=CELERY_BROKER_URL="redis://:$dify_redis_password@dify-redis-master:6379/1" \
+  --from-literal=SANDBOX_API_KEY="$(rand 40)" \
+  --from-literal=PLUGIN_DAEMON_KEY="$(rand 48)" \
+  --from-literal=PLUGIN_INNER_API_KEY="$(rand 48)"
+# Bearer token for the RAG API (workers/rag/api.py). Dify holds a copy as a secret environment
+# variable of its app: scripts/copy-secret.sh apps rag-api-token RAG_API_TOKEN puts it on the
+# clipboard for pasting, without printing it.
+seal apps rag-api-token "$out/apps-rag-api-token.yaml" -- \
+  generic rag-api-token --from-literal=RAG_API_TOKEN="$(rand 40)"
+unset db_password litellm_db_password rag_db_password dify_db_password dify_redis_password

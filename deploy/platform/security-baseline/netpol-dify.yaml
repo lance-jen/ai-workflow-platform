@@ -1,0 +1,150 @@
+# Dify (docs/dify.md). Zero-trust like apps/ai-platform: deny everything, then open only:
+#   in:  the Gateway -> nginx proxy (UI and API, https://dify.aiops.localhost)
+#   out: Postgres (api, worker, beat, plugin daemon), LiteLLM (plugin daemon: model plugins),
+#        the RAG API (SSRF proxy only: every HTTP Request node goes through it),
+#        marketplace.dify.ai and PyPI by FQDN (api lists plugins, plugin daemon installs them).
+# Inside the namespace pods talk freely (api <-> plugin daemon <-> redis <-> sandbox ...).
+# The code sandbox gets no egress at all beyond DNS and the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: dify
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-and-namespace
+  namespace: dify
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-egress
+  namespace: dify
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: component, operator: In, values: [api, worker, beat, plugin-daemon] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: database
+          podSelector:
+            matchLabels:
+              cnpg.io/podRole: instance
+      ports:
+        - { protocol: TCP, port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: plugin-daemon-to-litellm
+  namespace: dify
+spec:
+  podSelector:
+    matchLabels:
+      component: plugin-daemon
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+      ports:
+        - { protocol: TCP, port: 4000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ssrf-proxy-to-rag-api
+  namespace: dify
+spec:
+  podSelector:
+    matchLabels:
+      component: ssrf-proxy
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rag-api
+      ports:
+        - { protocol: TCP, port: 8082 }
+---
+# Plugin marketplace and the Python packages plugins depend on, by name only (Cilium DNS proxy,
+# same pattern as litellm-to-ollama-host). Nothing else on the internet is reachable.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: marketplace-egress
+  namespace: dify
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: component, operator: In, values: [api, worker, plugin-daemon] }
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - { port: "53", protocol: ANY }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: marketplace.dify.ai
+        - matchPattern: "*.dify.ai"
+        - matchName: pypi.org
+        - matchName: files.pythonhosted.org
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }
+---
+# The Gateway (Cilium Envoy, identity "ingress") reaches Dify's nginx proxy only.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: proxy-from-gateway
+  namespace: dify
+spec:
+  endpointSelector:
+    matchLabels:
+      component: proxy
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }   # nginx container port (Service 80)

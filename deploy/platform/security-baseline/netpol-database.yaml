@@ -1,4 +1,4 @@
-# Postgres accepts connections only from Temporal, LiteLLM, the RAG worker, the CloudNativePG operator, its own
+# Postgres accepts connections only from Temporal, LiteLLM, the RAG worker, Dify, the CloudNativePG operator, its own
 # instances (replication) and Prometheus. Egress is left open: instance managers talk to the
 # Kubernetes API.
 apiVersion: networking.k8s.io/v1
@@ -43,6 +43,15 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: rag-worker
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: dify
+          podSelector:
+            matchExpressions:
+              - { key: component, operator: In, values: [api, worker, beat, plugin-daemon] }
       ports:
         - { protocol: TCP, port: 5432 }
     - from:

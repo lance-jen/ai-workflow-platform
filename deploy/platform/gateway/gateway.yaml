@@ -30,7 +30,7 @@ spec:
             matchExpressions:
               - key: kubernetes.io/metadata.name
                 operator: In
-                values: [argocd, observability, temporal, kube-system, ai-platform]
+                values: [argocd, observability, temporal, kube-system, ai-platform, dify]
     # Temporal gRPC is passed through untouched: the frontend requires mTLS, so the CLI on this
     # Mac must present its own client certificate to it (Envoy cannot terminate and re-present).
     # Cilium refuses HTTPS and TLS-passthrough listeners on one port when their hostnames overlap,

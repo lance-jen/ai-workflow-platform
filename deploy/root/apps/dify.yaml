@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dify
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"    # after Postgres, LiteLLM and the RAG API
+spec:
+  project: platform
+  sources:
+    - repoURL: https://borispolonsky.github.io/dify-helm
+      chart: dify
+      targetRevision: 0.41.0
+      helm:
+        releaseName: dify
+        valueFiles:
+          - $values/deploy/platform/dify/values.yaml
+        skipTests: true
+    - repoURL: https://github.com/lance-jen/ai-workflow-platform.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/lance-jen/ai-workflow-platform.git
+      targetRevision: main
+      path: deploy/platform/dify/extra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dify
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 20s
+        factor: 2
+        maxDuration: 5m

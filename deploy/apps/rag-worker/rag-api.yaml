@@ -1,0 +1,70 @@
+# RAG HTTP API for Dify (workers/rag/api.py, docs/dify.md): POST /v1/ask starts one AskWorkflow.
+# A Temporal client only (no task queue, no LiteLLM, no database): it needs the Temporal frontend
+# with its own client certificate and the payload key, nothing else.
+# Network: only Dify's SSRF proxy may call it (netpol-apps.yaml), and callers still need the
+# bearer token RAG_API_TOKEN (SealedSecret, scripts/seal-secrets.sh).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-api
+  namespace: apps
+  labels: {app.kubernetes.io/name: rag-api, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: rag-api}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rag-api
+        aiops/role: temporal-client
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: aiops/rag-worker:0.1.11     # same image as the worker, different entrypoint
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "rag.api"]
+          ports:
+            - {name: http, containerPort: 8082}
+          env:
+            - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_CLIENT_KEY_PATH, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
+          envFrom:
+            - secretRef: {name: rag-api-token}          # RAG_API_TOKEN
+            - secretRef: {name: temporal-payload-keys}  # TEMPORAL_PAYLOAD_KEYS
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: temporal-tls
+          secret: {secretName: rag-api-temporal-client-tls, defaultMode: 0440}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-api
+  namespace: apps
+spec:
+  selector: {app.kubernetes.io/name: rag-api}
+  ports:
+    - {name: http, port: 8082, targetPort: http}

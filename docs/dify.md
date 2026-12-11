@@ -162,7 +162,11 @@ The Docker Desktop VM was raised from 11.7 GB to about 15.6 GB for this. See [ca
 | 經 squid 到 RAG API 得到 404 · 404 from the RAG API through squid | chart 把 sandbox 設成 originserver `cache_peer`，所有請求都送去 sandbox；加 `always_direct allow rag_api`。<br/>The chart declares the sandbox as an originserver `cache_peer`, so every request went there; add `always_direct allow rag_api`. |
 | 外掛安裝失敗 · Plugin install failed | dify-api 經 SSRF proxy 下載外掛，白名單只有 RAG API；加上 marketplace 和它的 R2 bucket（squid 與 FQDN 政策都要）。<br/>dify-api downloads plugins through the SSRF proxy, which allowed only the RAG API; allow the marketplace and its R2 bucket (in squid and in the FQDN policy). |
 | Chatflow 的 HTTP 節點逾時 · HTTP node timed out | Dify 1.20 由 Celery worker 執行 workflow，但 chart 只在 api 設 SSRF proxy；worker 直連 rag-api 被 NetworkPolicy 擋下。把 `SSRF_PROXY_HTTP(S)_URL` 也加到 worker 和 beat。<br/>Dify 1.20 runs workflows in the Celery worker, but the chart sets the SSRF proxy only on the api; the worker went direct and NetworkPolicy dropped it. Add `SSRF_PROXY_HTTP(S)_URL` to the worker and beat too. |
+| 「開啟 Web 應用」連到 `http://` 打不開 · "Open web app" link was `http://` and failed | 沒設 `APP_WEB_URL` 時 Dify 依請求推算網址，而 Gateway 後面進來的是 HTTP；設 `APP_WEB_URL`、`SERVICE_API_URL`、`FILES_URL` 為 `https://dify.aiops.localhost`。<br/>With `APP_WEB_URL` unset, Dify derives it from the request, which arrives as HTTP behind the Gateway; set `APP_WEB_URL`, `SERVICE_API_URL` and `FILES_URL` to `https://dify.aiops.localhost`. |
 | beat OOMKilled | Celery beat 會載入整個 Dify 程式；384 MiB → 640 MiB。<br/>Celery beat imports the whole Dify app; 384 MiB → 640 MiB. |
 
 **驗證結果 · Verified (2026-12-11):** 在 Dify 預覽中問「NetworkPolicy 預設拒絕要怎麼寫？」，經 worker → squid → rag-api → Temporal `AskWorkflow`，約 19 秒回答並附 6 個來源。
 Asking "NetworkPolicy 預設拒絕要怎麼寫？" in the Dify preview went worker → squid → rag-api → Temporal `AskWorkflow` and answered in ~19 s with 6 sources.
+
+**已發佈 · Published (2026-12-11):** 「學習筆記助理」以 Web 應用發佈在 `https://dify.aiops.localhost/chat/<token>`（在 Dify 工作室 → 應用 → 發佈 → 開啟 Web 應用可取得網址）。只綁 127.0.0.1，不對外；Web 應用本身不需登入，靠 loopback 保護。
+The Study-notes assistant is published as a web app at `https://dify.aiops.localhost/chat/<token>` (get the link from Studio → app → Publish → Open web app). It is bound to 127.0.0.1 only; the web app itself needs no login and relies on loopback for protection.

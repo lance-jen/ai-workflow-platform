@@ -6,6 +6,9 @@ the CLI gets: retries, the refusal gate, citations, encrypted history.
 
   POST /v1/ask   Authorization: Bearer <RAG_API_TOKEN>
                  {"question": "...", "top_k": 6, "hybrid": false}
+                 or the same fields form-encoded (application/x-www-form-urlencoded), which
+                 is what a Dify HTTP Request node should send: Dify encodes form values,
+                 while a JSON template breaks on a question that contains a quote.
                  ?format=markdown returns the answer and its sources as Markdown (for an
                  Answer node that shows the body as is); the default is JSON.
   GET  /healthz
@@ -43,11 +46,29 @@ class BadRequest(ValueError):
     pass
 
 
-def parse_request(body: bytes) -> AskInput:
-    try:
-        data = json.loads(body or b"{}")
-    except json.JSONDecodeError as e:
-        raise BadRequest("body is not JSON") from e
+def parse_form(body: bytes) -> dict:
+    form = {k: v[-1] for k, v in parse_qs(body.decode("utf-8", "strict"), keep_blank_values=True).items()}
+    data: dict = {"question": form.get("question")}
+    if "top_k" in form:
+        if not form["top_k"].isdigit():
+            raise BadRequest("top_k must be an integer")
+        data["top_k"] = int(form["top_k"])
+    if "hybrid" in form:
+        data["hybrid"] = form["hybrid"].lower() in ("1", "true", "yes", "on")
+    return data
+
+
+def parse_request(body: bytes, content_type: str = "application/json") -> AskInput:
+    if content_type.split(";")[0].strip().lower() == "application/x-www-form-urlencoded":
+        try:
+            data = parse_form(body)
+        except UnicodeDecodeError as e:
+            raise BadRequest("form is not UTF-8") from e
+    else:
+        try:
+            data = json.loads(body or b"{}")
+        except json.JSONDecodeError as e:
+            raise BadRequest("body is not JSON") from e
     if not isinstance(data, dict):
         raise BadRequest("body must be a JSON object")
     q = data.get("question")
@@ -107,7 +128,8 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
             if length > MAX_BODY:
                 return self._error(413, "body too large")
             try:
-                inp = parse_request(self.rfile.read(length))
+                inp = parse_request(self.rfile.read(length),
+                                    self.headers.get("Content-Type") or "application/json")
             except BadRequest as e:
                 return self._error(400, str(e))
             try:

@@ -25,6 +25,16 @@ def test_parse_request_defaults_and_limits():
             parse_request(bad)
 
 
+def test_parse_form_encoded():
+    form = "application/x-www-form-urlencoded; charset=utf-8"
+    inp = parse_request('question=%E8%AA%AA+%22hi%22&top_k=3&hybrid=true'.encode(), form)
+    assert (inp.question, inp.top_k, inp.hybrid) == ('說 "hi"', 3, True)
+    with pytest.raises(BadRequest):
+        parse_request(b"top_k=3", form)
+    with pytest.raises(BadRequest):
+        parse_request(b"question=q&top_k=x", form)
+
+
 def test_authorized_needs_exact_bearer_token():
     assert authorized(f"Bearer {TOKEN}", TOKEN)
     assert not authorized(None, TOKEN)
@@ -73,6 +83,11 @@ def test_http_json_markdown_and_errors(server):
     data = json.loads(body)
     assert data["answer"] == "echo etcd 備份？ [1]" and data["sources"][0]["path"] == "a.md"
     assert seen[-1].top_k == 4
+
+    req = urllib.request.Request(f"{base}/v1/ask", data=b"question=a%22b", method="POST", headers={
+        "Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Bearer {TOKEN}"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        assert r.status == 200 and seen[-1].question == 'a"b'
 
     code, ctype, body = post(f"{base}/v1/ask?format=markdown", {"question": "q"})
     assert code == 200 and ctype.startswith("text/markdown") and "`a.md`" in body

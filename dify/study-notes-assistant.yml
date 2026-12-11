@@ -1,0 +1,212 @@
+app:
+  description: 學習筆記助理：Dify Chatflow 呼叫平台的 RAG API（Temporal AskWorkflow），回答附引用來源。Study-notes assistant: a Dify Chatflow that calls the platform's RAG API (Temporal AskWorkflow) and answers with citations.
+  icon: 📚
+  icon_background: '#E0F2FE'
+  mode: advanced-chat
+  name: 學習筆記助理 · Study-notes assistant
+  use_icon_as_answer_icon: false
+dependencies: []
+kind: app
+version: 0.3.1
+workflow:
+  conversation_variables: []
+  environment_variables:
+  - description: Bearer token for the RAG API. Paste it with scripts/copy-secret.sh apps rag-api-token RAG_API_TOKEN. Secret variables are left out of DSL exports.
+    id: 6f1d1f4e-2b7a-4c55-9d0e-3c1a7f0b9e21
+    name: RAG_API_TOKEN
+    selector:
+    - env
+    - RAG_API_TOKEN
+    value: ''
+    value_type: secret
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: 問我任何認證筆記（CKA、CKS、AWS、Terraform…）裡的內容，回答會附上來源；筆記沒寫的我會直接說找不到。Ask about anything in the certification notes; answers cite their sources, and questions the notes do not cover are refused.
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+    - etcd 要怎麼備份？
+    - NetworkPolicy 預設拒絕要怎麼寫？
+    - What is the difference between a Deployment and a StatefulSet?
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+  graph:
+    edges:
+    - data:
+        isInIteration: false
+        sourceType: start
+        targetType: http-request
+      id: start-source-rag-target
+      source: start
+      sourceHandle: source
+      target: rag
+      targetHandle: target
+      type: custom
+    - data:
+        isInIteration: false
+        sourceType: http-request
+        targetType: if-else
+      id: rag-source-ok-target
+      source: rag
+      sourceHandle: source
+      target: ok
+      targetHandle: target
+      type: custom
+    - data:
+        isInIteration: false
+        sourceType: if-else
+        targetType: answer
+      id: ok-true-answer-target
+      source: ok
+      sourceHandle: 'true'
+      target: answer
+      targetHandle: target
+      type: custom
+    - data:
+        isInIteration: false
+        sourceType: if-else
+        targetType: answer
+      id: ok-false-error-target
+      source: ok
+      sourceHandle: 'false'
+      target: error
+      targetHandle: target
+      type: custom
+    nodes:
+    - data:
+        desc: 使用者的問題是 sys.query · The user's question is sys.query
+        selected: false
+        title: 開始 · Start
+        type: start
+        variables: []
+      height: 90
+      id: start
+      position:
+        x: 80
+        y: 282
+      positionAbsolute:
+        x: 80
+        y: 282
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        authorization:
+          config: null
+          type: no-auth
+        body:
+          data:
+          - id: q
+            key: question
+            type: text
+            value: '{{#sys.query#}}'
+          type: x-www-form-urlencoded
+        desc: 經 SSRF proxy 呼叫 RAG API，執行一次 Temporal AskWorkflow · Calls the RAG API through the SSRF proxy; runs one Temporal AskWorkflow
+        headers: 'Authorization:Bearer {{#env.RAG_API_TOKEN#}}'
+        method: post
+        params: format:markdown
+        retry_config:
+          max_retries: 1
+          retry_enabled: true
+          retry_interval: 2000
+        selected: false
+        ssl_verify: true
+        timeout:
+          max_connect_timeout: 10
+          max_read_timeout: 300
+          max_write_timeout: 10
+        title: RAG API
+        type: http-request
+        url: http://rag-api.apps.svc.cluster.local:8082/v1/ask
+        variables: []
+      height: 135
+      id: rag
+      position:
+        x: 384
+        y: 282
+      positionAbsolute:
+        x: 384
+        y: 282
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        cases:
+        - case_id: 'true'
+          conditions:
+          - comparison_operator: '='
+            id: status-200
+            value: '200'
+            varType: number
+            variable_selector:
+            - rag
+            - status_code
+          id: 'true'
+          logical_operator: and
+        desc: ''
+        selected: false
+        title: 成功？· OK?
+        type: if-else
+      height: 126
+      id: ok
+      position:
+        x: 688
+        y: 282
+      positionAbsolute:
+        x: 688
+        y: 282
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        answer: '{{#rag.body#}}'
+        desc: RAG API 已經把回答和來源排成 Markdown · The RAG API already formats the answer and sources as Markdown
+        selected: false
+        title: 回答 · Answer
+        type: answer
+        variables: []
+      height: 105
+      id: answer
+      position:
+        x: 992
+        y: 220
+      positionAbsolute:
+        x: 992
+        y: 220
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        answer: 'RAG API 暫時無法回答（HTTP {{#rag.status_code#}}）。The RAG API could not answer (HTTP {{#rag.status_code#}}): {{#rag.body#}}'
+        desc: ''
+        selected: false
+        title: 錯誤 · Error
+        type: answer
+        variables: []
+      height: 105
+      id: error
+      position:
+        x: 992
+        y: 380
+      positionAbsolute:
+        x: 992
+        y: 380
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.8

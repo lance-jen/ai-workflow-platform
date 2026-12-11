@@ -1,5 +1,5 @@
 app:
-  description: 學習筆記助理：Dify Chatflow 呼叫平台的 RAG API（Temporal AskWorkflow），回答附引用來源。Study-notes assistant: a Dify Chatflow that calls the platform's RAG API (Temporal AskWorkflow) and answers with citations.
+  description: '學習筆記助理：Dify Chatflow 呼叫平台的 RAG API（Temporal AskWorkflow），回答附引用來源。Study-notes assistant: a Dify Chatflow that calls the platform''s RAG API (Temporal AskWorkflow) and answers with citations.'
   icon: 📚
   icon_background: '#E0F2FE'
   mode: advanced-chat
@@ -11,7 +11,7 @@ version: 0.3.1
 workflow:
   conversation_variables: []
   environment_variables:
-  - description: Bearer token for the RAG API. Paste it with scripts/copy-secret.sh apps rag-api-token RAG_API_TOKEN. Secret variables are left out of DSL exports.
+  - description: 'Bearer token for the RAG API. Paste it with scripts/copy-secret.sh apps rag-api-token RAG_API_TOKEN. Secret variables are left out of DSL exports.'
     id: 6f1d1f4e-2b7a-4c55-9d0e-3c1a7f0b9e21
     name: RAG_API_TOKEN
     selector:
@@ -22,7 +22,7 @@ workflow:
   features:
     file_upload:
       enabled: false
-    opening_statement: 問我任何認證筆記（CKA、CKS、AWS、Terraform…）裡的內容，回答會附上來源；筆記沒寫的我會直接說找不到。Ask about anything in the certification notes; answers cite their sources, and questions the notes do not cover are refused.
+    opening_statement: '問我任何認證筆記（CKA、CKS、AWS、Terraform…）裡的內容，回答會附上來源；筆記沒寫的我會直接說找不到。Ask about anything in the certification notes; answers cite their sources, and questions the notes do not cover are refused.'
     retriever_resource:
       enabled: false
     sensitive_word_avoidance:
@@ -81,7 +81,7 @@ workflow:
       type: custom
     nodes:
     - data:
-        desc: 使用者的問題是 sys.query · The user's question is sys.query
+        desc: '使用者的問題是 sys.query · The user''s question is sys.query'
         selected: false
         title: 開始 · Start
         type: start
@@ -109,7 +109,7 @@ workflow:
             type: text
             value: '{{#sys.query#}}'
           type: x-www-form-urlencoded
-        desc: 經 SSRF proxy 呼叫 RAG API，執行一次 Temporal AskWorkflow · Calls the RAG API through the SSRF proxy; runs one Temporal AskWorkflow
+        desc: '經 SSRF proxy 呼叫 RAG API，執行一次 Temporal AskWorkflow · Calls the RAG API through the SSRF proxy; runs one Temporal AskWorkflow'
         headers: 'Authorization:Bearer {{#env.RAG_API_TOKEN#}}'
         method: post
         params: format:markdown
@@ -170,7 +170,7 @@ workflow:
       width: 244
     - data:
         answer: '{{#rag.body#}}'
-        desc: RAG API 已經把回答和來源排成 Markdown · The RAG API already formats the answer and sources as Markdown
+        desc: 'RAG API 已經把回答和來源排成 Markdown · The RAG API already formats the answer and sources as Markdown'
         selected: false
         title: 回答 · Answer
         type: answer

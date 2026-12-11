@@ -62,8 +62,9 @@ worker:
 
 beat:
   resources:
-    requests: {cpu: 10m, memory: 128Mi}
-    limits: {memory: 384Mi}
+    # Celery beat imports the whole Dify app: 384Mi was OOMKilled at start (2026-12-11).
+    requests: {cpu: 10m, memory: 256Mi}
+    limits: {memory: 640Mi}
   extraEnv: *secretEnv
 
 web:

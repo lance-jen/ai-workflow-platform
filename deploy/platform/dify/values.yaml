@@ -49,6 +49,11 @@ x-secret-env: &secretEnv
   # only on the api: without these the worker goes direct and NetworkPolicy drops it (timeout).
   - {name: SSRF_PROXY_HTTP_URL, value: "http://dify-ssrf-proxy:3128"}
   - {name: SSRF_PROXY_HTTPS_URL, value: "http://dify-ssrf-proxy:3128"}
+  # Public URLs: unset, Dify derives them from the request, which reaches it as plain HTTP
+  # behind the Gateway, so "Open web app" links pointed at http:// (no listener there).
+  - {name: APP_WEB_URL, value: "https://dify.aiops.localhost"}
+  - {name: SERVICE_API_URL, value: "https://dify.aiops.localhost"}
+  - {name: FILES_URL, value: "https://dify.aiops.localhost"}
 
 api:
   resources:

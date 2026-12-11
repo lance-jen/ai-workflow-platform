@@ -2,7 +2,8 @@
 #   in:  the Gateway -> nginx proxy (UI and API, https://dify.aiops.localhost)
 #   out: Postgres (api, worker, beat, plugin daemon), LiteLLM (plugin daemon: model plugins),
 #        the RAG API (SSRF proxy only: every HTTP Request node goes through it),
-#        marketplace.dify.ai and PyPI by FQDN (api lists plugins, plugin daemon installs them).
+#        marketplace.dify.ai and PyPI by FQDN (api lists plugins, plugin daemon installs them),
+#        and, through the SSRF proxy only, the marketplace's package bucket (plugin downloads).
 # Inside the namespace pods talk freely (api <-> plugin daemon <-> redis <-> sandbox ...).
 # The code sandbox gets no egress at all beyond DNS and the namespace.
 apiVersion: networking.k8s.io/v1
@@ -125,8 +126,7 @@ spec:
             dns:
               - matchPattern: "*"
     - toFQDNs:
-        - matchName: marketplace.dify.ai
-        - matchPattern: "*.dify.ai"
+        - matchName: marketplace.dify.ai      # not *.dify.ai: that would let telemetry out to otel.dify.ai
         - matchName: pypi.org
         - matchName: files.pythonhosted.org
       toPorts:
@@ -148,3 +148,32 @@ spec:
       toPorts:
         - ports:
             - { port: "8080", protocol: TCP }   # nginx container port (Service 80)
+---
+# dify-api fetches plugin packages through the SSRF proxy: the marketplace API, then a signed
+# URL on the marketplace's Cloudflare R2 bucket. squid allows the same two names.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ssrf-proxy-marketplace
+  namespace: dify
+spec:
+  endpointSelector:
+    matchLabels:
+      component: ssrf-proxy
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - { port: "53", protocol: ANY }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: marketplace.dify.ai
+        - matchName: dify-plugin-saas.305dbc7da819eb47bb3f3f3bc8927046.r2.cloudflarestorage.com
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }

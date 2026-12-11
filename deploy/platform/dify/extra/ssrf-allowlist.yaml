@@ -1,7 +1,9 @@
-# Included by the chart's squid.conf before its final "http_access deny all": the only place a
-# Dify HTTP Request node (or the code sandbox) may reach is the RAG API. Anything else, the
-# internet and in-cluster services alike, gets 403 from squid, and NetworkPolicy
-# ssrf-proxy-to-rag-api blocks the rest at the network layer as well.
+# Included by the chart's squid.conf before its final "http_access deny all". Allowed:
+#   - the RAG API (the only target for HTTP Request nodes and the code sandbox), and
+#   - the plugin marketplace and its download bucket (dify-api downloads plugin packages
+#     through this proxy).
+# Anything else, the internet and in-cluster services alike, gets 403 from squid, and the
+# network policies (ssrf-proxy-to-rag-api, ssrf-proxy-marketplace) block it as well.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18,3 +20,6 @@ data:
     # The chart declares the code sandbox as an originserver cache_peer, which squid would use
     # for every request; go direct to the RAG API instead.
     always_direct allow rag_api
+    acl marketplace dstdomain marketplace.dify.ai dify-plugin-saas.305dbc7da819eb47bb3f3f3bc8927046.r2.cloudflarestorage.com
+    http_access allow marketplace
+    always_direct allow marketplace

@@ -98,3 +98,11 @@ def test_http_json_markdown_and_errors(server):
     assert post(f"{base}/v1/other", {"question": "q"})[0] == 404
     with urllib.request.urlopen(f"{base}/healthz", timeout=5) as r:
         assert r.status == 200
+
+
+def test_rewrite_flag_json_and_form():
+    assert parse_request(b'{"question": "q", "rewrite": true}').rewrite is True
+    form = "application/x-www-form-urlencoded"
+    assert parse_request(b"question=q&rewrite=false", form).rewrite is False
+    with pytest.raises(BadRequest):
+        parse_request(b'{"question": "q", "rewrite": "yes"}')

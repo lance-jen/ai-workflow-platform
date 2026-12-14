@@ -15,6 +15,7 @@ from temporalio.exceptions import ApplicationError
 from .chunking import chunk_markdown, embedding_text
 from . import lexical
 from .rerank import diversify, rerank
+from . import rewrite
 from .models import Generation, Hit, IngestInput, IngestResult, PruneInput, PruneResult, Retrieval
 from .selection import find_secrets
 
@@ -196,23 +197,51 @@ class RagActivities:
         return [r[:5] for r in scored[:limit]]
 
     @activity.defn
+    async def rewrite_query(self, question: str) -> str:
+        """One-line search query in the notes' terms; "" if the model gave nothing usable."""
+        try:
+            resp = await self.llm.chat.completions.create(
+                model=CHAT_MODEL,
+                temperature=0.0,
+                max_tokens=80,
+                messages=[{"role": "system", "content": rewrite.PROMPT},
+                          {"role": "user", "content": f"問題：{question}"}],
+            )
+        except openai.APIStatusError as err:
+            if _non_retryable(err):
+                raise ApplicationError(str(err), type="LLMRequestRejected", non_retryable=True)
+            raise
+        query = rewrite.clean(resp.choices[0].message.content or "", question)
+        span = trace.get_current_span()
+        span.set_attribute("openinference.span.kind", "LLM")
+        span.set_attribute("input.value", question)
+        span.set_attribute("output.value", query)
+        return query
+
+    @activity.defn
     async def retrieve(self, question: str, top_k: int, min_score: float,
                        max_per_file: int = 0, keyword_boost: float = 0.0,
-                       hybrid: bool = False) -> Retrieval:
-        [qvec] = await self._embed([question])
-        q = Vector(qvec)
+                       hybrid: bool = False, alt_query: str = "") -> Retrieval:
+        queries = [question] + ([alt_query] if alt_query and not hybrid else [])
+        vecs = await self._embed(queries)
+        q = Vector(vecs[0])
         if hybrid:
             return await self._retrieve_hybrid(question, q, top_k, min_score, max_per_file)
         # Over-fetch when reranking so the per-file cap and keyword bonus have candidates to use.
         fetch = top_k * 5 if (max_per_file > 0 or keyword_boost > 0) else top_k
+        rows = []
         async with self.pool.connection() as conn:
-            cur = await conn.execute(
-                """SELECT path, heading, content, 1 - (embedding <=> %s) AS score
-                   FROM chunks ORDER BY embedding <=> %s LIMIT %s""",
-                (q, q, fetch),
-            )
-            rows = await cur.fetchall()
-        candidates = [Hit(path=r[0], heading=r[1], text=r[2], score=float(r[3])) for r in rows]
+            for v in vecs:
+                qv = Vector(v)
+                cur = await conn.execute(
+                    """SELECT path, heading, content, 1 - (embedding <=> %s) AS score
+                       FROM chunks ORDER BY embedding <=> %s LIMIT %s""",
+                    (qv, qv, fetch),
+                )
+                rows += await cur.fetchall()
+        candidates = merge_hits([Hit(path=r[0], heading=r[1], text=r[2], score=float(r[3])) for r in rows])
+        if len(vecs) > 1:
+            trace.get_current_span().set_attribute("rag.retrieval.alt_query", alt_query)
         # The refusal gate and the metrics use the best raw cosine score, never the boosted rank.
         best = candidates[0].score if candidates else 0.0
         hits = rerank(question, candidates, top_k, max_per_file, keyword_boost)
@@ -296,6 +325,16 @@ class RagActivities:
             input_tokens=usage.prompt_tokens if usage else 0,
             output_tokens=usage.completion_tokens if usage else 0,
         )
+
+
+def merge_hits(hits: list[Hit]) -> list[Hit]:
+    """Union of several rankings: one entry per chunk at its best score, best first."""
+    best: dict[tuple[str, str, str], Hit] = {}
+    for h in hits:
+        k = (h.path, h.heading, h.text)
+        if k not in best or h.score > best[k].score:
+            best[k] = h
+    return sorted(best.values(), key=lambda h: -h.score)
 
 
 async def ensure_schema(pool: AsyncConnectionPool) -> None:

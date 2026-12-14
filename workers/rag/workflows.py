@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from .activities import RagActivities
@@ -69,10 +70,22 @@ class AskWorkflow:
 
     @workflow.run
     async def run(self, inp: AskInput) -> AskResult:
+        alt = ""
+        if inp.rewrite and not inp.hybrid:
+            self._stage = "rewriting"
+            try:
+                alt = await workflow.execute_activity_method(
+                    RagActivities.rewrite_query,
+                    inp.question,
+                    start_to_close_timeout=timedelta(seconds=60),
+                    retry_policy=RetryPolicy(maximum_attempts=2, non_retryable_error_types=["LLMRequestRejected"]),
+                )
+            except ActivityError:
+                alt = ""  # rewriting is an optimisation: fall back to the original question
         self._stage = "retrieving"
         retrieval = await workflow.execute_activity_method(
             RagActivities.retrieve,
-            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost, inp.hybrid],
+            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost, inp.hybrid, alt],
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=LLM_RETRY,
         )
@@ -83,7 +96,7 @@ class AskWorkflow:
             hits = [h for h in retrieval.hits if h.score >= inp.min_score]
         if not hits:
             self._stage = "done"
-            return AskResult(answer=NOT_FOUND, grounded=False)
+            return AskResult(answer=NOT_FOUND, grounded=False, search_query=alt)
 
         self._stage = "generating"
         gen = await workflow.execute_activity_method(
@@ -103,6 +116,7 @@ class AskWorkflow:
             model=gen.model,
             input_tokens=gen.input_tokens,
             output_tokens=gen.output_tokens,
+            search_query=alt,
         )
 
 

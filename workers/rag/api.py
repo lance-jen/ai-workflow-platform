@@ -5,7 +5,7 @@ the platform. Each request starts one AskWorkflow on Temporal, so the answer kee
 the CLI gets: retries, the refusal gate, citations, encrypted history.
 
   POST /v1/ask   Authorization: Bearer <RAG_API_TOKEN>
-                 {"question": "...", "top_k": 6, "hybrid": false}
+                 {"question": "...", "top_k": 6, "hybrid": false, "rewrite": true}
                  or the same fields form-encoded (application/x-www-form-urlencoded), which
                  is what a Dify HTTP Request node should send: Dify encodes form values,
                  while a JSON template breaks on a question that contains a quote.
@@ -53,8 +53,9 @@ def parse_form(body: bytes) -> dict:
         if not form["top_k"].isdigit():
             raise BadRequest("top_k must be an integer")
         data["top_k"] = int(form["top_k"])
-    if "hybrid" in form:
-        data["hybrid"] = form["hybrid"].lower() in ("1", "true", "yes", "on")
+    for flag in ("hybrid", "rewrite"):
+        if flag in form:
+            data[flag] = form[flag].lower() in ("1", "true", "yes", "on")
     return data
 
 
@@ -82,7 +83,10 @@ def parse_request(body: bytes, content_type: str = "application/json") -> AskInp
     hybrid = data.get("hybrid", False)
     if not isinstance(hybrid, bool):
         raise BadRequest("hybrid must be true or false")
-    return AskInput(q.strip(), top_k=top_k, hybrid=hybrid)
+    rewrite = data.get("rewrite", AskInput.rewrite)
+    if not isinstance(rewrite, bool):
+        raise BadRequest("rewrite must be true or false")
+    return AskInput(q.strip(), top_k=top_k, hybrid=hybrid, rewrite=rewrite)
 
 
 def to_markdown(r: AskResult) -> str:

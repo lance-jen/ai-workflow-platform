@@ -18,7 +18,8 @@ calls: list[str] = []
 def stubs(top_score: float, reject: bool = False):
     @activity.defn(name="retrieve")
     async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
-                       keyword_boost: float = 0.0, hybrid: bool = False) -> Retrieval:
+                       keyword_boost: float = 0.0, hybrid: bool = False,
+                       alt_query: str = "") -> Retrieval:
         calls.append("retrieve")
         return Retrieval(hits=[
             Hit("a.md", "A", "alpha", top_score),
@@ -103,3 +104,51 @@ async def test_prune_refuses_empty_keep_list():
     with pytest.raises(ApplicationError) as e:
         await RagActivities(llm=None, pool=None).prune_documents(PruneInput("Learning-Certification", []))
     assert e.value.type == "UnsafePrune"
+
+
+def rewrite_stubs(top_score: float, rewritten: str | None):
+    seen: dict = {}
+
+    @activity.defn(name="rewrite_query")
+    async def rewrite_query(question: str) -> str:
+        calls.append("rewrite")
+        if rewritten is None:
+            raise ApplicationError("model down", type="LLMRequestRejected", non_retryable=True)
+        return rewritten
+
+    @activity.defn(name="retrieve")
+    async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
+                       keyword_boost: float = 0.0, hybrid: bool = False, alt_query: str = "") -> Retrieval:
+        calls.append("retrieve")
+        seen["alt"] = alt_query
+        return Retrieval(hits=[Hit("a.md", "A", "alpha", top_score)], best_score=top_score)
+
+    @activity.defn(name="generate")
+    async def generate(question: str, hits: list[Hit]) -> Generation:
+        calls.append("generate")
+        seen["gen_question"] = question
+        return Generation("ok [1]", "qwen3-8b", 1, 1)
+
+    return [rewrite_query, retrieve, generate], seen
+
+
+async def test_rewrite_adds_a_search_query_but_answers_the_original(env):
+    acts, seen = rewrite_stubs(0.8, "PodDisruptionBudget drain")
+    r = await run(env, AskInput("維護時怎麼保留副本？", rewrite=True), acts)
+    assert calls == ["rewrite", "retrieve", "generate"]
+    assert seen == {"alt": "PodDisruptionBudget drain", "gen_question": "維護時怎麼保留副本？"}
+    assert r.search_query == "PodDisruptionBudget drain"
+
+
+async def test_rewrite_failure_falls_back_to_original_question(env):
+    acts, seen = rewrite_stubs(0.8, None)
+    r = await run(env, AskInput("q", rewrite=True), acts)
+    assert r.grounded and seen["alt"] == "" and r.search_query == ""
+
+
+async def test_rewrite_off_by_default_and_skipped_for_hybrid(env):
+    acts, seen = rewrite_stubs(0.8, "x")
+    await run(env, AskInput("q"), acts)
+    assert "rewrite" not in calls
+    await run(env, AskInput("q", rewrite=True, hybrid=True), acts)
+    assert "rewrite" not in calls

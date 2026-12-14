@@ -89,10 +89,10 @@ async def ingest(root: Path, prefix: str, concurrency: int, dry_run: bool, prune
     print(json.dumps({"files": len(files), "excluded": len(sel.excluded), "removed": len(removed), **totals}))
 
 
-async def ask(question: str, top_k: int, min_score: float, hybrid: bool) -> None:
+async def ask(question: str, top_k: int, min_score: float, hybrid: bool, rewrite: bool = False) -> None:
     client = await connect()
     r = await client.execute_workflow(
-        AskWorkflow.run, AskInput(question, top_k, min_score, hybrid=hybrid),
+        AskWorkflow.run, AskInput(question, top_k, min_score, hybrid=hybrid, rewrite=rewrite),
         id=f"ask-{uuid.uuid4()}", task_queue=TASK_QUEUE,
     )
     print(r.answer, "\n")
@@ -123,6 +123,7 @@ def main() -> None:
     a.add_argument("--top-k", type=int, default=6)
     a.add_argument("--min-score", type=float, default=0.55)
     a.add_argument("--hybrid", action="store_true", help="vector + BM25 fused by RRF")
+    a.add_argument("--rewrite", action="store_true", help="also search with an LLM-rewritten query")
     sub.add_parser("backfill-lexical", help="build the lexical index for chunks ingested earlier")
     args = ap.parse_args()
     if args.cmd == "ingest":
@@ -130,7 +131,7 @@ def main() -> None:
     elif args.cmd == "backfill-lexical":
         asyncio.run(backfill_lexical())
     else:
-        asyncio.run(ask(args.question, args.top_k, args.min_score, args.hybrid))
+        asyncio.run(ask(args.question, args.top_k, args.min_score, args.hybrid, args.rewrite))
 
 
 if __name__ == "__main__":

@@ -84,7 +84,7 @@ async def main() -> None:
         client,
         task_queue=TASK_QUEUE,
         workflows=[IngestDocumentWorkflow, AskWorkflow, PruneDocumentsWorkflow, BackfillLexicalWorkflow],
-        activities=[acts.ingest_document, acts.prune_documents, acts.retrieve, acts.generate,
+        activities=[acts.ingest_document, acts.prune_documents, acts.retrieve, acts.generate, acts.rewrite_query,
                     acts.backfill_lexical],
         max_concurrent_activities=4,  # one inference node: do not flood Ollama
     )

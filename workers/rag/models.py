@@ -33,6 +33,9 @@ class AskInput:
     keyword_boost: float = 0.0
     # Hybrid retrieval: vector + BM25 over CJK bigrams / Latin words, fused by RRF (rag/lexical.py).
     hybrid: bool = False
+    # Query rewriting (rag/rewrite.py): the model restates the question in the notes' terms and
+    # retrieval searches with both; helps paraphrased questions. Vector retrieval only.
+    rewrite: bool = False
 
 
 @dataclass
@@ -73,6 +76,7 @@ class AskResult:
     model: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
+    search_query: str = ""  # the rewritten query, when rewriting was on and succeeded
 
 
 @dataclass

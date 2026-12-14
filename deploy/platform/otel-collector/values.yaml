@@ -52,6 +52,34 @@ config:
         - context: datapoint
           statements:
             - keep_matching_keys(attributes, "^(gen_ai[._].*|.*user_api_key_alias)$")
+    # PII redaction (OWASP LLM02). Every trace and log leaves the cluster's apps through this
+    # collector, and Phoenix / Loki accept writes only from it (NetworkPolicy), so masking here
+    # covers rag-worker and LiteLLM without touching either. Regex only: structured identifiers
+    # (email, Taiwan ID / phone, card numbers); free-text names are not detected (docs/security.md).
+    # Order matters: the card rule runs before the phone rules so a card is not half-matched.
+    transform/pii-redact:
+      error_mode: ignore
+      trace_statements:
+        - context: span
+          statements: &pii
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<EMAIL>")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z][12]\\d{8}\\b", "<TW_ID>")
+            - replace_all_patterns(attributes, "value", "\\b\\d{4}[ -]?\\d{4}[ -]?\\d{4}[ -]?\\d{4}\\b", "<CARD>")
+            - replace_all_patterns(attributes, "value", "(\\+?886[ -]?|\\b0)9\\d{2}[ -]?\\d{3}[ -]?\\d{3}\\b", "<PHONE>")
+            - replace_all_patterns(attributes, "value", "\\b0[2-8][ -]?\\d{3,4}[ -]?\\d{4}\\b", "<PHONE>")
+        - context: spanevent
+          statements: *pii
+      log_statements:
+        - context: log
+          statements:
+            - replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<EMAIL>")
+            - replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<EMAIL>")
+            - replace_all_patterns(attributes, "value", "\\b[A-Z][12]\\d{8}\\b", "<TW_ID>")
+            - replace_pattern(body, "\\b[A-Z][12]\\d{8}\\b", "<TW_ID>")
+            - replace_all_patterns(attributes, "value", "\\b\\d{4}[ -]?\\d{4}[ -]?\\d{4}[ -]?\\d{4}\\b", "<CARD>")
+            - replace_pattern(body, "\\b\\d{4}[ -]?\\d{4}[ -]?\\d{4}[ -]?\\d{4}\\b", "<CARD>")
+            - replace_all_patterns(attributes, "value", "(\\+?886[ -]?|\\b0)9\\d{2}[ -]?\\d{3}[ -]?\\d{3}\\b", "<PHONE>")
+            - replace_pattern(body, "(\\+?886[ -]?|\\b0)9\\d{2}[ -]?\\d{3}[ -]?\\d{3}\\b", "<PHONE>")
   exporters:
     otlphttp/phoenix:
       endpoint: http://phoenix-svc.observability.svc:6006
@@ -65,7 +93,7 @@ config:
     pipelines:
       traces:
         receivers: [otlp]
-        processors: [memory_limiter, batch]
+        processors: [memory_limiter, transform/pii-redact, batch]
         exporters: [otlphttp/phoenix]
       metrics:
         receivers: [otlp]
@@ -73,5 +101,5 @@ config:
         exporters: [prometheus]
       logs:
         receivers: [otlp]
-        processors: [memory_limiter, batch]
+        processors: [memory_limiter, transform/pii-redact, batch]
         exporters: [otlphttp/loki]

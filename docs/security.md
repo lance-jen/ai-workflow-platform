@@ -15,10 +15,11 @@ Defense in depth across four layers. Status: **done** = manifest in this repo an
   - exec
   - 沒有 worker 標籤或沒有 client 憑證就連 Temporal
   - Dify 繞過 SSRF proxy 連 RAG API、連外網或 LiteLLM
+  - 繞過 OTel Collector（PII 遮罩）直接寫入 Phoenix 或 Loki
 - **嘗試該被允許的操作。**
 - **最後檢查 audit log。**
 
-最近一次執行：54 通過，0 失敗（2026-12-11）。
+最近一次執行：59 通過，0 失敗（2026-12-15）。
 
 Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be denied:**
@@ -32,10 +33,11 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It:
   - exec
   - reaching Temporal without the worker label or a client certificate
   - Dify reaching the RAG API around its SSRF proxy, the internet or LiteLLM
+  - writing to Phoenix or Loki around the OTel Collector (PII masking)
 - **tries what should be allowed.**
 - **checks the audit log.**
 
-Last run: 54 passed, 0 failed (2026-12-11).
+Last run: 59 passed, 0 failed (2026-12-15).
 
 ## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
 
@@ -79,7 +81,7 @@ Last run: 54 passed, 0 failed (2026-12-11).
 | 風險 · Risk | 緩解措施 · Mitigation |
 |---|---|
 | LLM01 Prompt injection | Log、告警和文件一律視為不可信的資料；工具是型別化參數的允許清單；任何寫入動作都要人工核准訊號<br/>Logs, alerts and documents are treated as untrusted data; tools are an allow list with typed arguments; any write action needs a human approval signal |
-| LLM02 Sensitive information disclosure | 文字進入 trace 前先做 PII 遮罩（Presidio）；Temporal payload 加密；reader role 讀不到 Secret<br/>PII redaction (Presidio) before text reaches traces; Temporal payload encryption; the reader role cannot read Secrets |
+| LLM02 Sensitive information disclosure | OTel Collector 遮罩 trace 和 log 裡的 PII（見下節）；Temporal payload 加密；reader role 讀不到 Secret<br/>The OTel Collector masks PII in traces and logs (next section); Temporal payload encryption; the reader role cannot read Secrets |
 | LLM03 Supply chain | Ollama 模型以 digest 固定；image 簽章並驗證<br/>Ollama models pinned by digest; images signed and verified |
 | LLM04 Data and model poisoning | RAG 只從 git repo 匯入，每份文件記錄內容雜湊；匯入前掃描機密<br/>RAG ingests only from a git repo, with content hashes recorded per document; secret scan before ingest |
 | LLM05 Improper output handling | 模型輸出解析成 schema，絕不當 shell 執行<br/>Model output parsed into schemas; never executed as shell |
@@ -88,6 +90,16 @@ Last run: 54 passed, 0 failed (2026-12-11).
 | LLM08 Vector and embedding weaknesses | 依來源做 metadata 過濾；沒有跨租戶的 collection<br/>Metadata filtering per source; no cross-tenant collections |
 | LLM09 Misinformation | 回答必須引用來源；分數低於門檻直接拒答；以評估集量測（docs/rag.md）<br/>Answers must cite sources; below the threshold the assistant refuses; measured with the eval set (docs/rag.md) |
 | LLM10 Unbounded consumption | LiteLLM virtual key 限定模型、預算（影子價格）和 rpm，已驗證：超過速率回 429、超過預算被拒；Temporal 逾時；admission 強制容器上限<br/>LiteLLM virtual keys scoped to models, with budgets (shadow prices) and rpm limits, verified: 429 past the rate, rejection past the budget; Temporal timeouts; container limits enforced at admission |
+
+### PII 遮罩 · PII masking (2026-12-15)
+
+| 中文 | English |
+|---|---|
+| **位置：** OTel Collector 的 `transform/pii-redact` processor（`deploy/platform/otel-collector/values.yaml`），套用在 traces 和 logs pipeline。rag-worker 和 LiteLLM 都不用改程式。 | **Where:** the OTel Collector's `transform/pii-redact` processor (`deploy/platform/otel-collector/values.yaml`) on the traces and logs pipelines. Neither rag-worker nor LiteLLM changes. |
+| **遮罩項目：** email → `<EMAIL>`、身分證 → `<TW_ID>`、手機和市話 → `<PHONE>`、16 位數卡號 → `<CARD>`。 | **Masked:** email → `<EMAIL>`, Taiwan national ID → `<TW_ID>`, mobile and landline numbers → `<PHONE>`, 16-digit card numbers → `<CARD>`. |
+| **沒有繞道：** Phoenix 只接受 Collector 和 Gateway 的連線，Loki 只接受 Collector、Alloy 和 Grafana（`netpol-observability.yaml`）。加上這條之前，observability namespace 沒有任何 NetworkPolicy，同 namespace 的 pod 可以直接寫入 Phoenix，是 `verify-security.sh` 抓到的。 | **No way around it:** Phoenix accepts only the Collector and the Gateway, Loki only the Collector, Alloy and Grafana (`netpol-observability.yaml`). Before this the observability namespace had no NetworkPolicy and any pod in it could write to Phoenix directly; `verify-security.sh` caught it. |
+| **驗證：** 送出含假 email、手機、身分證、卡號的問題，Phoenix 裡 `retrieve`、`rewrite_query`、`generate` 三個 span 只看得到遮罩符號，原值 0 筆。 | **Verified:** a question with a fake email, phone, ID and card number shows only the placeholders in the `retrieve`, `rewrite_query` and `generate` spans in Phoenix; no raw value. |
+| **限制：** 只用 regex，抓得到格式固定的識別碼，抓不到自由文字裡的人名、地址（需要 NER，例如 Presidio，中文效果有限）。模型和 LiteLLM 仍看到原文；Phoenix 實驗結果是評估腳本經 REST 直接上傳，不經過 Collector（內容是固定的評估題，沒有個資）；log 規則已設定，但只實測了 trace。 | **Limits:** regex only, so fixed-format identifiers are caught but names and addresses in free text are not (that needs NER such as Presidio, which is weak on Chinese). The model and LiteLLM still see the original text; Phoenix experiment results are uploaded by the eval runner over REST, not through the Collector (they hold the fixed eval questions, no personal data); the log rules are configured but only traces were tested end to end. |
 
 ## Grafana 上的安全指標 · Security metrics on the Grafana dashboard
 

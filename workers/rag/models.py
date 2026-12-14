@@ -35,7 +35,8 @@ class AskInput:
     hybrid: bool = False
     # Query rewriting (rag/rewrite.py): the model restates the question in the notes' terms and
     # retrieval searches with both; helps paraphrased questions. Vector retrieval only.
-    rewrite: bool = False
+    # On by default since the 2026-12-15 eval (docs/rag.md): correct 0.98 -> 1.00, no regressions.
+    rewrite: bool = True
 
 
 @dataclass

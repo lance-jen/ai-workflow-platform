@@ -146,9 +146,9 @@ async def test_rewrite_failure_falls_back_to_original_question(env):
     assert r.grounded and seen["alt"] == "" and r.search_query == ""
 
 
-async def test_rewrite_off_by_default_and_skipped_for_hybrid(env):
+async def test_rewrite_can_be_turned_off_and_is_skipped_for_hybrid(env):
     acts, seen = rewrite_stubs(0.8, "x")
-    await run(env, AskInput("q"), acts)
+    await run(env, AskInput("q", rewrite=False), acts)
     assert "rewrite" not in calls
     await run(env, AskInput("q", rewrite=True, hybrid=True), acts)
     assert "rewrite" not in calls

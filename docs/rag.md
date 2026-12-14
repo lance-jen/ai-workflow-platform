@@ -86,6 +86,7 @@ uv run python -m rag.cli ask "etcd 要怎麼備份和還原？"
 | 這裡不用 LangGraph<br/>No LangGraph here | 流程是線性的，Temporal 已經負責編排；LangGraph 留給多步驟的 triage agent<br/>The flow is linear and Temporal already orchestrates it; LangGraph comes with the multi-step triage agent |
 | pgvector 放在既有的 CNPG 叢集<br/>pgvector in the existing CNPG cluster | 多一個資料庫，而不是多一套系統；extension 由 operator 安裝，`rag` role 不是 superuser<br/>One more database, not one more system; the operator installs the extension, and the `rag` role is not a superuser |
 | 可選的重新排序（`rag/rerank.py`）<br/>Optional reranking (`rag/rerank.py`) | 先多取 5 倍候選，再套每檔上限和關鍵字加分；拒答門檻仍用原始 cosine 分數。實測沒有改善，預設關閉（見評估）<br/>Over-fetch 5x, then apply a per-file cap and a keyword bonus; the refusal gate still uses the raw cosine score. Measured no better, so off by default (see Evaluation) |
+| 查詢改寫（`rag/rewrite.py`），預設開啟<br/>Query rewriting (`rag/rewrite.py`), on by default | 模型先把問題改寫成一行、帶正式術語的檢索查詢；原問題和改寫各查一次，同一片段取較高分。回答一律用原問題產生；改寫失敗就只用原問題。關閉：`AskInput.rewrite=false`、`--no-rewrite`、API 的 `rewrite=false`<br/>The model first restates the question as one search line with the formal terms; retrieval runs on both and keeps each chunk's best score. The answer is always generated from the original; a failed rewrite falls back to it. Off: `AskInput.rewrite=false`, `--no-rewrite`, or `rewrite=false` on the API |
 
 ## 安全 · Security
 
@@ -251,7 +252,6 @@ Dataset `rag-notes-eval-c159ecfb`, one run per setting; only retrieval changes:
 
 | 中文 | English |
 |---|---|
-| **查詢改寫：** 先讓模型把問題改寫成筆記裡的術語（例如「同一服務在維護時至少留幾個」→ PodDisruptionBudget）再檢索，針對 `para-pdb` 這類題目。 | **Query rewriting:** have the model restate the question in the notes' terms (e.g. "keep some replicas during maintenance" → PodDisruptionBudget) before retrieval, for cases like `para-pdb`. |
 | **Cross-encoder reranker**（例如 bge-reranker）取代關鍵字加分。 | A **cross-encoder reranker** (e.g. bge-reranker) instead of the keyword bonus. |
 | **陷阱題的第二道關卡：** 讓模型先判斷「上下文是否回答了問題」再生成，量測 `refused_correctly` 和延遲的取捨。 | **A second gate for near-misses:** have the model judge "does the context answer the question?" before generating; measure the trade-off between `refused_correctly` and latency. |
 
@@ -269,8 +269,32 @@ Re-ran the baseline after adding Dify and rag-api and moving the worker image to
 | `citation_valid` | 1.00 | 1.00 |
 | `refused_correctly` (9) | 0.67 | 0.67 |
 
-**結論：沒有退步。** 唯一答錯的仍是換句話說的 PDB 題，屬於已知問題，下一步的查詢改寫就是針對它。
-**No regression.** The only miss is still the paraphrased PDB question, a known gap that query rewriting (below) targets.
+**結論：沒有退步。** 唯一答錯的仍是換句話說的 PDB 題，屬於已知問題；查詢改寫（下節）解決了它。
+**No regression.** The only miss is still the paraphrased PDB question, a known gap; query rewriting (next section) fixes it.
+
+### 查詢改寫實驗 · Query rewriting experiment (2026-12-15)
+
+同一資料集，只差 `rewrite`（實驗 `baseline 2026-12-14` 對 `rewrite 2026-12-15`）：
+Same dataset; only `rewrite` differs (experiments `baseline 2026-12-14` vs `rewrite 2026-12-15`):
+
+| 評估器 · Evaluator | 不改寫 · off | 改寫 · on |
+|---|---|---|
+| `correct_behavior` (43) | 0.98 | **1.00** |
+| `retrieval_hit` (34) | 0.97 | **1.00** |
+| `source_precision` (34) | 0.61 | 0.61 |
+| `topic_coverage` (3) | 1.00 | 1.00 |
+| `citation_valid` | 1.00 | 1.00 |
+| `refused_correctly` (9) | 0.67 | 0.67 |
+| 不呼叫 LLM 就拒答 · refused at the gate | 6/9 | 6/9 |
+| 平均每題 · mean per question | 18.3 s | 19.7 s |
+
+| 中文 | English |
+|---|---|
+| **`para-pdb` 答對了。** 改寫成「PodDisruptionBudget how to prevent too many replicas evicted…」，找到 CKA 的 node-drain-pdb lab。這是 hybrid 和重新排序都沒解決的題目。 | **`para-pdb` is now correct.** The rewrite ("PodDisruptionBudget how to prevent too many replicas evicted…") finds the CKA node-drain-pdb lab, which neither hybrid nor reranking managed. |
+| **精確度持平，個別題目有升有降。** etcd 換句話說題 0.50 → 0.83；NetworkPolicy 換句話說題 0.67 → 0.17（改寫成泛用的 ingress 詞，拉進其他 NetworkPolicy 筆記）。依題型：基本 0.66 → 0.65、換句話說 0.43 → 0.43、英文 0.58 → 0.58、跨筆記 0.61 → 0.67。 | **Precision is flat, with ups and downs.** The paraphrased etcd question 0.50 → 0.83; the paraphrased NetworkPolicy one 0.67 → 0.17 (a generic ingress rewrite pulled in other NetworkPolicy notes). By kind: basic 0.66 → 0.65, paraphrase 0.43 → 0.43, English 0.58 → 0.58, cross-note 0.61 → 0.67. |
+| **拒答沒有變差。** 陷阱題沒有因為改寫而多穿過門檻（仍是 6/9 在門檻就擋下）。 | **Refusals did not get worse.** The rewrite let no extra trap through the gate (still 6/9 stopped there). |
+| **代價：** 每題多一次短的 LLM 呼叫（約 +1.4 s、數十個 token），包括最後被拒答的問題，所以「拒答不花 LLM」不再成立。 | **Cost:** one extra short LLM call per question (about +1.4 s and a few dozen tokens), including questions that end up refused, so a refusal is no longer LLM-free. |
+| **結論：預設開啟**（映像 0.1.14），Dify 經 rag-api 也一併套用。 | **Decision: on by default** (image 0.1.14); Dify gets it too through rag-api. |
 
 ## 建置與部署 · Build and deploy
 

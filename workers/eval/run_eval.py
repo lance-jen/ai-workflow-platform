@@ -118,7 +118,7 @@ def get_or_create_dataset(client: Client, examples: list[dict]):
 
 
 def make_task(top_k: int, min_score: float, max_per_file: int, keyword_boost: float, hybrid: bool,
-              rewrite: bool = False):
+              rewrite: bool = True):
     async def ask(question: str) -> dict:
         client = await connect()
         r = await client.execute_workflow(
@@ -209,7 +209,8 @@ def main() -> None:
     ap.add_argument("--max-per-file", type=int, default=0, help="0 = no per-file cap")
     ap.add_argument("--keyword-boost", type=float, default=0.0)
     ap.add_argument("--hybrid", action="store_true", help="vector + BM25 fused by RRF")
-    ap.add_argument("--rewrite", action="store_true", help="also search with an LLM-rewritten query")
+    ap.add_argument("--rewrite", action=argparse.BooleanOptionalAction, default=True,
+                   help="also search with an LLM-rewritten query (default on; --no-rewrite for the old behaviour)")
     ap.add_argument("--dry-run", type=int, default=0, help="run N examples without logging")
     ap.add_argument("--name", default="")
     args = ap.parse_args()

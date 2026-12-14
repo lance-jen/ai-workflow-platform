@@ -203,6 +203,18 @@ r=system:serviceaccount:apps:triage-reader; m=system:serviceaccount:apps:triage-
 [ "$(can patch deployments -n kube-system --as $m)" = no ] && ok "remediator cannot patch kube-system" || bad "remediator can patch kube-system"
 [ "$(can get secrets -n apps --as $m)" = no ] && ok "remediator cannot read secrets" || bad "remediator can read secrets"
 
+echo "--- PII redaction (OTel Collector, docs/security.md LLM02)"
+# Masking at the collector only works if it is on every pipeline and nothing can go around it.
+pii_pipes=$($K -n observability get cm otel-collector -o jsonpath='{.data.relay}' | python3 -c '
+import sys, yaml
+p = yaml.safe_load(sys.stdin)["service"]["pipelines"]
+print(" ".join(n for n in ("traces", "logs") if "transform/pii-redact" in p.get(n, {}).get("processors", [])))')
+[ "$pii_pipes" = "traces logs" ] && ok "pii: redaction runs on the traces and logs pipelines" || bad "pii: redaction missing from a pipeline ($pii_pipes)"
+if tcp apps worker phoenix-svc.observability.svc:6006; then bad "pii: worker reached Phoenix directly (bypasses redaction)"; else ok "pii: worker cannot write to Phoenix directly"; fi
+if tcp apps worker loki.observability.svc:3100; then bad "pii: worker reached Loki directly (bypasses redaction)"; else ok "pii: worker cannot write to Loki directly"; fi
+if tcp observability outsider phoenix-svc.observability.svc:6006; then bad "pii: other observability pod reached Phoenix"; else ok "pii: other observability pods cannot reach Phoenix"; fi
+if tcp observability outsider loki.observability.svc:3100; then bad "pii: other observability pod reached Loki"; else ok "pii: other observability pods cannot reach Loki"; fi
+
 echo "--- audit"
 if docker exec aiops-control-plane grep -q '"user":{"username":"system:serviceaccount:apps:triage-reader"' /var/log/kubernetes/audit/audit.log 2>/dev/null; then
   ok "impersonated triage-reader requests are in the audit log"

@@ -255,6 +255,23 @@ Dataset `rag-notes-eval-c159ecfb`, one run per setting; only retrieval changes:
 | **Cross-encoder reranker**（例如 bge-reranker）取代關鍵字加分。 | A **cross-encoder reranker** (e.g. bge-reranker) instead of the keyword bonus. |
 | **陷阱題的第二道關卡：** 讓模型先判斷「上下文是否回答了問題」再生成，量測 `refused_correctly` 和延遲的取捨。 | **A second gate for near-misses:** have the model judge "does the context answer the question?" before generating; measure the trade-off between `refused_correctly` and latency. |
 
+### 回歸檢查 · Regression check (2026-12-14)
+
+加入 Dify、rag-api 並改動 worker 映像（0.1.12）之後，用相同設定重跑 baseline（實驗 `baseline 2026-12-14`，資料集同為 `rag-notes-eval-c159ecfb`）：
+Re-ran the baseline after adding Dify and rag-api and moving the worker image to 0.1.12 (experiment `baseline 2026-12-14`, same dataset `rag-notes-eval-c159ecfb`):
+
+| 評估器 · Evaluator | 2026-12-10 | 2026-12-14 |
+|---|---|---|
+| `correct_behavior` (43) | 0.98 | 0.98 |
+| `retrieval_hit` (34) | 0.97 | 0.97 |
+| `source_precision` (34) | 0.61 | 0.61 |
+| `topic_coverage` (3) | 1.00 | 1.00 |
+| `citation_valid` | 1.00 | 1.00 |
+| `refused_correctly` (9) | 0.67 | 0.67 |
+
+**結論：沒有退步。** 唯一答錯的仍是換句話說的 PDB 題，屬於已知問題，下一步的查詢改寫就是針對它。
+**No regression.** The only miss is still the paraphrased PDB question, a known gap that query rewriting (below) targets.
+
 ## 建置與部署 · Build and deploy
 
 ```bash

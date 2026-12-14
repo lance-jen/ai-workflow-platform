@@ -56,7 +56,7 @@ server:
       create: true
       namespace:
         - name: default
-          retention: 3d
+          retention: 30d   # 作品集展示需要看得到過去的執行；舊加密 key 要保留到此期滿 · keep past runs visible; old payload keys must outlive this
   metrics:
     serviceMonitor:
       enabled: true

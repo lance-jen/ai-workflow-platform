@@ -64,7 +64,7 @@ seal apps rag-db-credentials "$out/apps-rag-db-credentials.yaml" -- \
   --from-literal=PGUSER=rag --from-literal=PGPASSWORD="$rag_db_password"
 # AES-256 key for Temporal payload encryption (workers/rag/codec.py), shared by the RAG worker
 # and the codec server. Rotate by adding a new "<id>:<key>" in front, never by --force alone:
-# workflow histories encrypted with the old key need it until they expire (retention 3 days).
+# workflow histories encrypted with the old key need it until they expire (namespace retention 30 days, deploy/platform/temporal/values.yaml).
 seal apps temporal-payload-keys "$out/apps-temporal-payload-keys.yaml" -- \
   generic temporal-payload-keys \
   --from-literal=TEMPORAL_PAYLOAD_KEYS="k$(date +%Y%m%d):$(openssl rand -base64 32)"

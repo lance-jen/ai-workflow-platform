@@ -206,6 +206,7 @@ sequenceDiagram
 - **模型看到明文：** worker 解密後才組 prompt，所以 LiteLLM、Ollama、Phoenix trace 是明文路徑，下一步是 PII 遮罩。
 - **UI 解密在瀏覽器端：** Temporal UI 把 payload 送到 codec server 解密，只有信任 `temporal-ca` 的瀏覽器能連。
 - **金鑰輪替：** 金鑰清單第一把用來加密，其餘只用來解密；key id 綁在 AAD，竄改會解密失敗。
+- **保留期 30 天：** `default` namespace 的 workflow 歷史保留 30 天後自動刪除，所以輪替後舊金鑰至少要再留 30 天。
 
 **English**
 
@@ -213,6 +214,7 @@ sequenceDiagram
 - **The model sees plaintext:** the worker decrypts before building the prompt, so LiteLLM, Ollama and Phoenix traces are a plaintext path. PII masking is the next step.
 - **The UI decrypts in the browser:** the Temporal UI sends payloads to the codec server. Only a browser that trusts `temporal-ca` can reach it.
 - **Key rotation:** the first key in the list encrypts and the rest only decrypt. The key id is bound as AAD, so tampering makes decryption fail.
+- **30-day retention:** workflow histories in the `default` namespace are deleted 30 days after they close, so keep an old key for at least 30 days after rotating.
 
 ---
 

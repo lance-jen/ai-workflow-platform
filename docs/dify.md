@@ -138,6 +138,9 @@ Authorization: Bearer <RAG_API_TOKEN>
 | 200 `text/markdown` | 回答加「來源 · Sources」清單，給 Answer 節點直接顯示 · the answer plus a sources list, for an Answer node to show as is |
 | 400 / 401 / 413 / 502 | 參數錯誤、token 錯誤、body 太大、workflow 失敗 · bad input, bad token, body too large, workflow failed |
 
+**調整檢索片段數 · Tuning top_k：** 範例應用把 `top_k` 放在環境變數 `TOP_K`（預設 6，範圍 1–12），在應用的「環境變數」改值後發布即可，不用改節點或重新部署。`hybrid` 和 `rewrite` 也能照同樣方式加進 HTTP 節點的 body。
+The sample app reads `top_k` from the `TOP_K` environment variable (default 6, range 1–12): change it under the app's environment variables and publish, with no node edits or redeploy. `hybrid` and `rewrite` can be added to the HTTP node's body the same way.
+
 **中文：** 問題和回答都不寫進 log；Temporal 裡只存密文（workflow id 前綴 `ask-dify-`）。
 **English:** Questions and answers are never logged; Temporal stores only ciphertext (workflow ids start with `ask-dify-`).
 

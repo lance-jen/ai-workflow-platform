@@ -19,6 +19,14 @@ workflow:
     - RAG_API_TOKEN
     value: ''
     value_type: secret
+  - description: '每次檢索取幾個片段給模型（1–12，預設 6）· Chunks retrieved per question (1–12, default 6)'
+    id: 9b3c2d71-5e4f-4a86-8c1d-2f7e6a0b4d53
+    name: TOP_K
+    selector:
+    - env
+    - TOP_K
+    value: 6
+    value_type: number
   features:
     file_upload:
       enabled: false
@@ -108,6 +116,10 @@ workflow:
             key: question
             type: text
             value: '{{#sys.query#}}'
+          - id: k
+            key: top_k
+            type: text
+            value: '{{#env.TOP_K#}}'
           type: x-www-form-urlencoded
         desc: '經 SSRF proxy 呼叫 RAG API，執行一次 Temporal AskWorkflow · Calls the RAG API through the SSRF proxy; runs one Temporal AskWorkflow'
         headers: 'Authorization:Bearer {{#env.RAG_API_TOKEN#}}'

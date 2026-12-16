@@ -10,7 +10,7 @@ import pytest
 from triage.api import alerts_from_webhook, make_handler, render_run, workflow_id
 from triage.models import Alert, Approval
 
-TOKEN, KEY = "w" * 30, "k" * 30
+TOKEN, KEY, KEY2 = "w" * 30, "k" * 30, "b" * 30
 PAYLOAD = {"version": "4", "status": "firing", "alerts": [
     {"status": "firing", "fingerprint": "9f86d081884c7d65", "startsAt": "2026-12-16T12:00:00.123Z",
      "labels": {"alertname": "ShopApiUnavailable", "namespace": "apps", "deployment": "shop-api", "aiops_triage": "true"},
@@ -46,12 +46,16 @@ class FakeBackend:
 
 
 @pytest.fixture
-def servers():
+def servers(tmp_path):
+    (tmp_path / "alice").write_text(KEY + "\n")
+    (tmp_path / "bob").write_text(KEY2)
+    (tmp_path / "short").write_text("tooshort")
+    (tmp_path / "..data").write_text(KEY)
     loop = asyncio.new_event_loop()
     threading.Thread(target=loop.run_forever, daemon=True).start()
     b = FakeBackend()
     hook = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(b, loop, webhook_token=TOKEN))
-    ui = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(b, loop, approver_key=KEY, role="ui"))
+    ui = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(b, loop, approvers_dir=str(tmp_path), role="ui"))
     for s in (hook, ui):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     yield b, hook.server_address[1], ui.server_address[1]
@@ -96,9 +100,29 @@ def test_approval_needs_the_approver_key(servers):
     b, _, ui = servers
     path = "/runs/triage-9f86d081884c7d65-20261216120000123/decision"
     form = {"Content-Type": "application/x-www-form-urlencoded"}
-    assert req(ui, "POST", path, b"decision=approve&by=lance&key=" + TOKEN.encode(), form)[0] == 403
-    st, _, h = req(ui, "POST", path, b"decision=approve&by=lance&key=" + KEY.encode(), form)
-    assert st == 303 and b.decisions[0][1] == Approval(True, "lance", "")
+    assert req(ui, "POST", path, b"decision=approve&key=" + TOKEN.encode(), form)[0] == 403
+    assert req(ui, "POST", path, b"decision=approve&key=tooshort", form)[0] == 403
+    st, _, h = req(ui, "POST", path, b"decision=approve&key=" + KEY.encode(), form)
+    assert st == 303 and b.decisions[0][1] == Approval(True, "alice", "")
+
+
+def test_approver_name_comes_from_the_key_not_the_form(servers):
+    b, _, ui = servers
+    path = "/runs/triage-9f86d081884c7d65-20261216120000123/decision"
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    req(ui, "POST", path, b"decision=reject&by=alice&comment=no&key=" + KEY2.encode(), form)
+    assert b.decisions[0][1] == Approval(False, "bob", "no")
+
+
+def test_load_approvers_skips_bad_entries(tmp_path):
+    from triage.api import identify, load_approvers
+    (tmp_path / "ok-1").write_text("x" * 24)
+    (tmp_path / "Bad Name").write_text("y" * 30)
+    (tmp_path / "..2026_12_17").mkdir()
+    approvers = load_approvers(str(tmp_path))
+    assert approvers == {"ok-1": "x" * 24}
+    assert identify("x" * 24, approvers) == "ok-1" and identify("z" * 24, approvers) is None
+    assert load_approvers(str(tmp_path / "missing")) == {}
 
 
 def test_page_escapes_untrusted_text_and_sets_csp(servers):

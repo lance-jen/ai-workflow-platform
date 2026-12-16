@@ -16,7 +16,7 @@ from temporalio.runtime import PrometheusConfig, Runtime, TelemetryConfig
 from temporalio.worker import Worker
 
 from . import TASK_QUEUE
-from .activities import RagActivities, configure_connection, ensure_schema
+from .activities import RagActivities, SchemaMismatch, configure_connection, ensure_schema
 from .codec import codec_from_env, data_converter
 from .telemetry import setup_logging, setup_otel
 from .temporal_tls import tls_config
@@ -27,6 +27,9 @@ log = logging.getLogger("rag.worker")
 
 async def main() -> None:
     setup_logging()
+    key = os.environ.get("LITELLM_API_KEY", "").strip()
+    if not key:
+        raise SystemExit("LITELLM_API_KEY is not set (SealedSecret rag-worker-litellm, scripts/litellm-key.sh)")
     setup_otel("rag-worker")
 
     # Temporal SDK metrics (task latency, schedule-to-start, slots) on :9090 for Prometheus.
@@ -45,14 +48,17 @@ async def main() -> None:
     )
     llm = openai.AsyncOpenAI(
         base_url=os.environ.get("LITELLM_BASE_URL", "http://litellm.ai-platform.svc:4000"),
-        api_key=os.environ["LITELLM_API_KEY"].strip(),
+        api_key=key,
         http_client=httpx.AsyncClient(timeout=httpx.Timeout(180, connect=10)),
         max_retries=0,  # Temporal owns retries
     )
     # libpq reads PGHOST/PGUSER/PGPASSWORD/PGDATABASE/PGSSLMODE from the environment.
     pool = AsyncConnectionPool("", min_size=1, max_size=4, configure=configure_connection, open=False)
     await pool.open(wait=True, timeout=60)
-    await ensure_schema(pool)
+    try:
+        await ensure_schema(pool)
+    except SchemaMismatch as e:
+        raise SystemExit(str(e)) from e
 
     acts = RagActivities(llm, pool)
     worker = Worker(

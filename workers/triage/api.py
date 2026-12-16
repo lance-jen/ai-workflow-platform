@@ -4,10 +4,15 @@ Two listeners, so NetworkPolicy can tell them apart:
   :8080  POST /v1/alertmanager   Authorization: Bearer <TRIAGE_WEBHOOK_TOKEN>   (Alertmanager only)
   :8090  GET  /                  recent runs                                   (Gateway only)
          GET  /runs/<id>         evidence, diagnosis, policy, proposed action, report
-         POST /runs/<id>/decision  decision=approve|reject&by=<name>&key=<TRIAGE_APPROVER_KEY>
+         POST /runs/<id>/decision  decision=approve|reject&key=<personal approver key>&comment=...
   both   GET  /healthz
 
-The approver key is separate from the webhook token: whoever can send alerts cannot approve.
+Approvers are files in TRIAGE_APPROVERS_DIR (Secret triage-approvers): file name = approver, file
+content = that person's key. The approver recorded in the workflow is the one whose key matched,
+so the name cannot be typed in or spoofed; adding or revoking someone is a Secret change, read
+on every decision (no restart). Approver keys are separate from the webhook token: whoever can
+send alerts cannot approve. No cookies or sessions exist, so a cross-site form post cannot act
+without the key (no CSRF surface).
 Everything shown on the page comes from logs and events, so it is HTML-escaped and the page
 sends a strict Content-Security-Policy (no scripts at all).
 """
@@ -33,6 +38,39 @@ log = logging.getLogger("triage.api")
 MAX_BODY = 256 * 1024
 RUN_ID = re.compile(r"^triage-[0-9a-f]{1,32}-\d{8,20}$")
 CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+APPROVERS_DIR = "/etc/triage/approvers"
+APPROVER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+MIN_KEY = 24
+
+
+def load_approvers(directory: str) -> dict[str, str]:
+    """name -> key from a mounted Secret directory. Kubelet's ..data symlinks and bad names are skipped;
+    keys shorter than MIN_KEY are ignored so a placeholder can never approve."""
+    out: dict[str, str] = {}
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return out
+    for name in names:
+        if not APPROVER_NAME.match(name):
+            continue
+        try:
+            with open(os.path.join(directory, name), encoding="utf-8") as f:
+                key = f.read().strip()
+        except OSError:
+            continue
+        if len(key) >= MIN_KEY:
+            out[name] = key
+    return out
+
+
+def identify(key: str, approvers: dict[str, str]) -> str | None:
+    """The approver whose key this is. Compares against every key so timing does not reveal which one."""
+    found = None
+    for name, k in approvers.items():
+        if hmac.compare_digest(key.encode(), k.encode()):
+            found = name
+    return found
 
 
 def workflow_id(fingerprint: str, starts_at: str) -> str:
@@ -140,8 +178,7 @@ def render_run(run_id: str, s: dict) -> str:
                  '<p class="deny"><b>Policy denied:</b></p><ul>' + "".join(f"<li>{e(r)}</li>" for r in p["reasons"]) + "</ul>")
     if s.get("state") == "awaiting_approval":
         h.append(f'<form method="post" action="/runs/{e(run_id)}/decision"><b>Decision</b><br>'
-                 '<label>Your name <input name="by" required maxlength="60"></label> '
-                 '<label>Approver key <input name="key" type="password" required></label><br>'
+                 '<label>Your approver key <input name="key" type="password" required autocomplete="off"></label><br>'
                  '<label>Comment <input name="comment" maxlength="200" size="60"></label><br><br>'
                  f'<button name="decision" value="approve">Approve {e(d["action"] if d else "")}</button> '
                  '<button name="decision" value="reject">Reject</button></form>')
@@ -155,7 +192,7 @@ def render_run(run_id: str, s: dict) -> str:
 
 
 def make_handler(backend: Backend, loop: asyncio.AbstractEventLoop, *, webhook_token: str = "",
-                 approver_key: str = "", role: str = "webhook"):
+                 approvers_dir: str = APPROVERS_DIR, role: str = "webhook"):
     def run(coro, timeout: float = 30):
         return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
 
@@ -227,11 +264,12 @@ def make_handler(backend: Backend, loop: asyncio.AbstractEventLoop, *, webhook_t
             if body is None:
                 return
             form = {k: v[-1] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
-            if not approver_key or not hmac.compare_digest(form.get("key", "").encode(), approver_key.encode()):
-                return self._send(403, page("Forbidden", "<p>Wrong approver key.</p>"), "text/html")
-            by = form.get("by", "").strip()[:60]
-            if not by or form.get("decision") not in ("approve", "reject"):
-                return self._send(400, page("Bad request", "<p>Name and decision are required.</p>"), "text/html")
+            by = identify(form.get("key", "").strip(), load_approvers(approvers_dir))
+            if by is None:
+                log.warning("decision on %s refused: unknown approver key", run_id)
+                return self._send(403, page("Forbidden", "<p>Unknown approver key.</p>"), "text/html")
+            if form.get("decision") not in ("approve", "reject"):
+                return self._send(400, page("Bad request", "<p>A decision is required.</p>"), "text/html")
             run(backend.decide(run_id, Approval(form["decision"] == "approve", by, form.get("comment", "")[:200])))
             log.info("decision %s on %s by %s", form["decision"], run_id, by)
             self._send(303, "", "text/plain", {"Location": f"/runs/{run_id}"})
@@ -253,9 +291,12 @@ def main() -> None:
     setup_logging()
     setup_otel("triage-api", with_metrics=False)
     webhook = os.environ.get("TRIAGE_WEBHOOK_TOKEN", "").strip()
-    approver = os.environ.get("TRIAGE_APPROVER_KEY", "").strip()
-    if len(webhook) < 24 or len(approver) < 24:
-        raise SystemExit("TRIAGE_WEBHOOK_TOKEN and TRIAGE_APPROVER_KEY must be set (24+ characters)")
+    approvers_dir = os.environ.get("TRIAGE_APPROVERS_DIR", APPROVERS_DIR)
+    if len(webhook) < MIN_KEY:
+        raise SystemExit("TRIAGE_WEBHOOK_TOKEN must be set (24+ characters)")
+    if not load_approvers(approvers_dir):
+        raise SystemExit(f"no approver keys in {approvers_dir} (Secret triage-approvers, scripts/seal-secrets.sh)")
+    log.info("approvers: %s", ", ".join(load_approvers(approvers_dir)))
     loop = asyncio.new_event_loop()
     threading.Thread(target=loop.run_forever, daemon=True).start()
     client = asyncio.run_coroutine_threadsafe(Client.connect(
@@ -266,7 +307,7 @@ def main() -> None:
         data_converter=data_converter(codec_from_env(local_file=None)),
     ), loop).result(60)
     backend = TemporalBackend(client)
-    ui = ThreadingHTTPServer(("0.0.0.0", 8090), make_handler(backend, loop, approver_key=approver, role="ui"))
+    ui = ThreadingHTTPServer(("0.0.0.0", 8090), make_handler(backend, loop, approvers_dir=approvers_dir, role="ui"))
     threading.Thread(target=ui.serve_forever, daemon=True).start()
     log.info("triage api: webhook :8080, ui :8090")
     ThreadingHTTPServer(("0.0.0.0", 8080), make_handler(backend, loop, webhook_token=webhook)).serve_forever()

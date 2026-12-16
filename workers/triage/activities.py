@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 
 import httpx
 import openai
@@ -19,7 +20,7 @@ from .kube import Kube, KubeError
 from .models import Alert, Diagnosis, RemediationResult, Runbook, Target, TriageContext, Verification
 
 log = logging.getLogger("triage.activities")
-CHAT_MODEL = "qwen3-8b"
+CHAT_MODEL = os.environ.get("LLM_CHAT_MODEL", "qwen3-8b")  # a LiteLLM alias the triage key may use
 
 
 class Prometheus:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import openai
 from opentelemetry import metrics, trace
@@ -19,9 +20,12 @@ from . import rewrite
 from .models import Generation, Hit, IngestInput, IngestResult, PruneInput, PruneResult, Retrieval
 from .selection import find_secrets
 
-EMBED_MODEL = "bge-m3"
-EMBED_DIM = 1024
-CHAT_MODEL = "qwen3-8b"
+# Model names are LiteLLM aliases (deploy/platform/litellm/values.yaml). EMBED_DIM must match the
+# stored column: changing the embedding model means a new column size and a full re-ingest, so
+# ensure_schema refuses to start on a mismatch instead of failing on the first insert.
+EMBED_MODEL = os.environ.get("LLM_EMBED_MODEL", "bge-m3")
+EMBED_DIM = int(os.environ.get("EMBED_DIM", "1024"))
+CHAT_MODEL = os.environ.get("LLM_CHAT_MODEL", "qwen3-8b")
 EMBED_BATCH = 16
 
 SCHEMA = f"""
@@ -89,7 +93,11 @@ class RagActivities:
             if _non_retryable(err):
                 raise ApplicationError(str(err), type="LLMRequestRejected", non_retryable=True)
             raise
-        return [d.embedding for d in resp.data]
+        vectors = [d.embedding for d in resp.data]
+        if vectors and len(vectors[0]) != EMBED_DIM:
+            raise ApplicationError(f"{EMBED_MODEL} returned {len(vectors[0])} dimensions, the index expects {EMBED_DIM}",
+                                   type="EmbeddingDimensionMismatch", non_retryable=True)
+        return vectors
 
     @activity.defn
     async def ingest_document(self, inp: IngestInput) -> IngestResult:
@@ -340,9 +348,20 @@ def merge_hits(hits: list[Hit]) -> list[Hit]:
     return sorted(best.values(), key=lambda h: -h.score)
 
 
+class SchemaMismatch(RuntimeError):
+    pass
+
+
 async def ensure_schema(pool: AsyncConnectionPool) -> None:
     async with pool.connection() as conn:
         await conn.execute(SCHEMA)
+        # pgvector stores the declared dimension in atttypmod.
+        cur = await conn.execute(
+            "SELECT atttypmod FROM pg_attribute WHERE attrelid = 'chunks'::regclass AND attname = 'embedding'")
+        row = await cur.fetchone()
+    if row and row[0] != EMBED_DIM:
+        raise SchemaMismatch(f"chunks.embedding is vector({row[0]}) but EMBED_DIM={EMBED_DIM} ({EMBED_MODEL}); "
+                             "re-create the table and re-ingest, or set EMBED_DIM back")
 
 
 async def configure_connection(conn) -> None:  # psycopg pool "configure" hook

@@ -30,7 +30,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.19
+          image: aiops/rag-worker:0.1.20
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.worker"]
           ports:
@@ -44,6 +44,7 @@ spec:
             - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
             - {name: OTEL_SERVICE_NAME, value: triage-worker-read}
+            - {name: LLM_CHAT_MODEL, value: qwen3-8b}
             - {name: LITELLM_BASE_URL, value: http://litellm.ai-platform.svc:4000}
             - {name: PROMETHEUS_URL, value: http://kube-prometheus-stack-prometheus.observability.svc:9090}
           envFrom:
@@ -98,7 +99,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.19
+          image: aiops/rag-worker:0.1.20
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.worker"]
           ports:

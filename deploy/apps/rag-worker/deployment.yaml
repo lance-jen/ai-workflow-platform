@@ -26,7 +26,7 @@ spec:
       terminationGracePeriodSeconds: 60   # let in-flight activities finish
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.19     # built locally, loaded with `kind load` (scripts/build-workers.sh)
+          image: aiops/rag-worker:0.1.20     # built locally, loaded with `kind load` (scripts/build-workers.sh)
           imagePullPolicy: IfNotPresent
           ports:
             - {name: metrics, containerPort: 9090}
@@ -43,6 +43,10 @@ spec:
             - {name: PGSSLMODE, value: require}
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
             - {name: OTEL_SERVICE_NAME, value: rag-worker}
+            # LiteLLM aliases; changing EMBED_DIM needs a re-ingest (the worker refuses to start on a mismatch).
+            - {name: LLM_CHAT_MODEL, value: qwen3-8b}
+            - {name: LLM_EMBED_MODEL, value: bge-m3}
+            - {name: EMBED_DIM, value: "1024"}
           envFrom:
             - secretRef: {name: rag-db-credentials}     # PGUSER, PGPASSWORD
             - secretRef: {name: rag-worker-litellm}     # LITELLM_API_KEY

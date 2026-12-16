@@ -91,16 +91,25 @@ seal dify dify-credentials "$out/dify-dify-credentials.yaml" -- \
 seal apps rag-api-token "$out/apps-rag-api-token.yaml" -- \
   generic rag-api-token --from-literal=RAG_API_TOKEN="$(rand 40)"
 # Alert-triage agent (workers/triage/api.py): Alertmanager authenticates its webhook with
-# TRIAGE_WEBHOOK_TOKEN (a copy lives in observability); humans approve actions with the separate
-# TRIAGE_APPROVER_KEY (scripts/copy-secret.sh apps triage-api-token TRIAGE_APPROVER_KEY).
+# TRIAGE_WEBHOOK_TOKEN (a copy lives in observability).
 triage_webhook_token=$(rand 40)
 if [ ! -f "$out/apps-triage-api-token.yaml" ] || [ "$force" = --force ]; then
   rm -f "$out/observability-triage-webhook-token.yaml"   # the two copies must match
 fi
 seal apps triage-api-token "$out/apps-triage-api-token.yaml" -- \
-  generic triage-api-token --from-literal=TRIAGE_WEBHOOK_TOKEN="$triage_webhook_token" \
-  --from-literal=TRIAGE_APPROVER_KEY="$(rand 40)"
+  generic triage-api-token --from-literal=TRIAGE_WEBHOOK_TOKEN="$triage_webhook_token"
 seal observability triage-webhook-token "$out/observability-triage-webhook-token.yaml" -- \
   generic triage-webhook-token --from-literal=TRIAGE_WEBHOOK_TOKEN="$triage_webhook_token"
+# One personal key per approver: the Secret key is the approver's name, and that name is what the
+# workflow records. Names: lowercase letters, digits, - and _. Hand a key over without printing it:
+#   scripts/copy-secret.sh apps triage-approvers <name>
+# To add or revoke someone, delete the file and re-run with the new list, e.g.
+#   TRIAGE_APPROVERS="oncall-1 oncall-2" scripts/seal-secrets.sh
+approver_args=()
+for name in ${TRIAGE_APPROVERS:-oncall-1}; do
+  approver_args+=(--from-literal="$name=$(rand 40)")
+done
+seal apps triage-approvers "$out/apps-triage-approvers.yaml" -- generic triage-approvers "${approver_args[@]}"
+unset approver_args
 unset triage_webhook_token
 unset db_password litellm_db_password rag_db_password dify_db_password dify_redis_password

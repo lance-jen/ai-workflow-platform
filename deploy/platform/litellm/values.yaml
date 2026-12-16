@@ -70,9 +70,14 @@ envVars:
   FORWARDED_ALLOW_IPS: "*"
 
 proxy_config:
-  # Shadow prices: Ollama is free, but budgets and cost dashboards need a price per token.
-  # PLACEHOLDER $0.20 / $0.80 per 1M tokens until replaced with verified Amazon Bedrock rates
-  # for a comparable model (docs/roadmap.md, "shadow cost").
+  # Shadow prices: Ollama is free, but budgets and cost dashboards need a price per token, so
+  # they show what the same traffic would cost on a managed service.
+  # Chat benchmark: Amazon Bedrock Qwen3 32B, on-demand Standard tier, Asia Pacific (Sydney):
+  # $0.1545 input / $0.6180 output per 1M tokens (https://aws.amazon.com/bedrock/pricing/, read
+  # 2026-12-17). Bedrock has no Qwen3 8B and lists Qwen3 32B on demand only in that region, so
+  # this is an upper bound for qwen3-8b. Re-check the page before quoting these numbers.
+  # Embeddings: no per-token on-demand rate for a comparable model was found on that page;
+  # bge-m3 keeps a nominal $0.02 per 1M tokens (an assumption, not a quote).
   model_list:
     - model_name: qwen3-8b               # default: no thinking, fast answers
       litellm_params:
@@ -84,8 +89,8 @@ proxy_config:
         timeout: 120
       model_info:
         mode: chat
-        input_cost_per_token: 0.0000002
-        output_cost_per_token: 0.0000008
+        input_cost_per_token: 0.0000001545
+        output_cost_per_token: 0.000000618
     - model_name: qwen3-8b-thinking      # reasoning traces; slower, more tokens
       litellm_params:
         model: ollama_chat/qwen3:8b
@@ -94,8 +99,8 @@ proxy_config:
         timeout: 300
       model_info:
         mode: chat
-        input_cost_per_token: 0.0000002
-        output_cost_per_token: 0.0000008
+        input_cost_per_token: 0.0000001545
+        output_cost_per_token: 0.000000618
     - model_name: bge-m3
       litellm_params:
         model: ollama/bge-m3

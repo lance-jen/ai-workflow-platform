@@ -25,7 +25,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
-          image: aiops/rag-worker:0.1.19
+          image: aiops/rag-worker:0.1.20
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.api"]
           ports:
@@ -39,8 +39,9 @@ spec:
             - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
             - {name: OTEL_SERVICE_NAME, value: triage-api}
+            - {name: TRIAGE_APPROVERS_DIR, value: /etc/triage/approvers}
           envFrom:
-            - secretRef: {name: triage-api-token}        # TRIAGE_WEBHOOK_TOKEN, TRIAGE_APPROVER_KEY
+            - secretRef: {name: triage-api-token}        # TRIAGE_WEBHOOK_TOKEN
             - secretRef: {name: temporal-payload-keys}
           readinessProbe:
             httpGet: {path: /healthz, port: webhook}
@@ -54,11 +55,14 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+            - {name: approvers, mountPath: /etc/triage/approvers, readOnly: true}   # one file per approver
       volumes:
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}
         - name: temporal-tls
           secret: {secretName: triage-api-temporal-client-tls, defaultMode: 0440}
+        - name: approvers
+          secret: {secretName: triage-approvers, defaultMode: 0440}
 ---
 apiVersion: v1
 kind: Service

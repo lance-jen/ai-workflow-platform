@@ -61,3 +61,14 @@ tests:
               summary: "RAG API answers are too slow: latency budget burning 14x too fast"
               description: "80% of /v1/ask requests took over 40 s in the last hour (budget 5 %)."
               runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"
+  # No error has ever happened, so the ERROR series does not exist: the ratio is 0, not empty.
+  - interval: 1m
+    input_series:
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_UNSET"}'
+        values: '0+10x90'
+    promql_expr_test:
+      - expr: slo:rag_api_errors:ratio_rate1h
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:rag_api_errors:ratio_rate1h'
+            value: 0

@@ -1,5 +1,7 @@
 # SLOs for the RAG API (the entry point Dify and users call), from Collector span metrics.
 #   Availability: 99 % of POST /v1/ask return without a server error (5xx marks the span ERROR).
+#   The error series only exists after the first error, so the numerator falls back to 0;
+#   without traffic the denominator is empty and the ratio stays empty (no alert, no data).
 #   Latency:      95 % of POST /v1/ask finish within 40 s (a local 8B model answers in ~20-30 s).
 # Multi-window, multi-burn-rate alerts (Google SRE workbook, ch. 5): page when the budget burns
 # 14.4x too fast over 1 h (2 % of a 30-day budget gone) and still burning over the last 5 min;
@@ -19,22 +21,22 @@ spec:
         -
           record: slo:rag_api_errors:ratio_rate5m
           expr: |
-            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[5m]))
+            (sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[5m])) or on() vector(0))
             /
             sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[5m]))
         - record: slo:rag_api_errors:ratio_rate30m
           expr: |
-            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[30m]))
+            (sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[30m])) or on() vector(0))
             /
             sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[30m]))
         - record: slo:rag_api_errors:ratio_rate1h
           expr: |
-            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[1h]))
+            (sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[1h])) or on() vector(0))
             /
             sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[1h]))
         - record: slo:rag_api_errors:ratio_rate6h
           expr: |
-            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[6h]))
+            (sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[6h])) or on() vector(0))
             /
             sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[6h]))
         # Slow = not in the <= 40 s bucket (bucket bounds are in milliseconds).

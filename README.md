@@ -47,6 +47,7 @@ kind cluster "aiops" --(ExternalName "ollama")--> 筆電 · laptop 127.0.0.1:114
 3. **Kubernetes 告警分流 agent · Kubernetes alert-triage agent**（規劃中 · planned）
    - Alertmanager webhook 啟動 Temporal workflow，agent 用唯讀工具調查，任何修復動作都要等人工核准。
    - An Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
+   - 規格 · Spec: [docs/triage-agent.md](docs/triage-agent.md)
 
 ## 前置需求 · Prerequisites
 

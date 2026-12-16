@@ -11,3 +11,6 @@ configMapGenerator:
   - name: dashboard-rag
     files:
       - rag.json
+  - name: dashboard-aiops-overview
+    files:
+      - aiops-overview.json

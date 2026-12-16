@@ -1,0 +1,83 @@
+# triage-api (workers/triage/api.py): Alertmanager webhook on :8080, approval page on :8090
+# (https://triage.aiops.localhost through the Gateway). A Temporal client only: no Kubernetes
+# API token, no LLM key. Ingress: CiliumNetworkPolicy triage-api-ingress.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: triage-api
+  namespace: apps
+  labels: {app.kubernetes.io/name: triage-api, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: triage-api}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: triage-api
+        aiops/role: temporal-client
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: aiops/rag-worker:0.1.16
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "triage.api"]
+          ports:
+            - {name: webhook, containerPort: 8080}
+            - {name: ui, containerPort: 8090}
+          env:
+            - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_CLIENT_KEY_PATH, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
+            - {name: OTEL_SERVICE_NAME, value: triage-api}
+          envFrom:
+            - secretRef: {name: triage-api-token}        # TRIAGE_WEBHOOK_TOKEN, TRIAGE_APPROVER_KEY
+            - secretRef: {name: temporal-payload-keys}
+          readinessProbe:
+            httpGet: {path: /healthz, port: webhook}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 160Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: temporal-tls
+          secret: {secretName: triage-api-temporal-client-tls, defaultMode: 0440}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: triage-api
+  namespace: apps
+spec:
+  selector: {app.kubernetes.io/name: triage-api}
+  ports:
+    - {name: webhook, port: 8080, targetPort: webhook}
+    - {name: ui, port: 8090, targetPort: ui}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: triage-api-from-observability
+  namespace: apps
+spec:
+  from:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: observability }
+  to:
+    - { group: "", kind: Service, name: triage-api }

@@ -41,7 +41,54 @@ prometheus:
               storage: 5Gi
 
 alertmanager:
+  # Alerts labelled aiops_triage="true" go to the triage agent (docs/triage-agent.md §3).
+  # Lists replace the chart defaults, so its inhibit rules are repeated here.
+  config:
+    global:
+      resolve_timeout: 5m
+    inhibit_rules:
+      - source_matchers: ['severity = critical']
+        target_matchers: ['severity =~ warning|info']
+        equal: [namespace, alertname]
+      - source_matchers: ['severity = warning']
+        target_matchers: ['severity = info']
+        equal: [namespace, alertname]
+      - source_matchers: ['alertname = InfoInhibitor']
+        target_matchers: ['severity = info']
+        equal: [namespace]
+      - target_matchers: ['alertname = InfoInhibitor']
+      # An unavailable service also returns 5xx: one incident, one triage run.
+      - source_matchers: ['alertname = ShopApiUnavailable']
+        target_matchers: ['alertname = ShopApiHighErrorRate']
+        equal: [namespace, deployment]
+    route:
+      group_by: [namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      receiver: "null"
+      routes:
+        - receiver: "null"
+          matchers: ['alertname = "Watchdog"']
+        - receiver: triage
+          matchers: ['aiops_triage = "true"']
+          group_by: [alertname, namespace, deployment, pod]
+          group_wait: 10s
+          group_interval: 1m
+          repeat_interval: 1h     # re-sends are harmless: one workflow id per alert
+    receivers:
+      - name: "null"
+      - name: triage
+        webhook_configs:
+          - url: http://triage-api.apps.svc:8080/v1/alertmanager
+            send_resolved: true
+            max_alerts: 20
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/secrets/triage-webhook-token/TRIAGE_WEBHOOK_TOKEN
+    templates: ['/etc/alertmanager/config/*.tmpl']
   alertmanagerSpec:
+    secrets: [triage-webhook-token]     # SealedSecret, scripts/seal-secrets.sh
     externalUrl: https://alertmanager.aiops.localhost
     retention: 24h
     resources:

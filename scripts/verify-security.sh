@@ -203,6 +203,34 @@ r=system:serviceaccount:apps:triage-reader; m=system:serviceaccount:apps:triage-
 [ "$(can patch deployments -n kube-system --as $m)" = no ] && ok "remediator cannot patch kube-system" || bad "remediator can patch kube-system"
 [ "$(can get secrets -n apps --as $m)" = no ] && ok "remediator cannot read secrets" || bad "remediator can read secrets"
 
+[ "$(can patch deployments -n apps --as $r)" = no ] && ok "reader cannot patch deployments" || bad "reader can patch deployments"
+[ "$(can delete pods -n observability --as $m)" = no ] && ok "remediator cannot delete pods outside apps" || bad "remediator can delete pods outside apps"
+
+echo "--- triage agent network (docs/triage-agent.md §8)"
+# Probe pods carry the same labels as the real workers, so the same policies select them.
+$K -n apps delete pod probe-act probe-read --ignore-not-found --now >/dev/null 2>&1
+pod probe-act apps $IMG '{"aiops/role": "temporal-client", "aiops/needs-kube-api": "true", "app.kubernetes.io/name": "triage-worker-act"}' false yes | $K apply -f - >/dev/null
+pod probe-read apps $IMG '{"aiops/role": "temporal-worker", "aiops/needs-kube-api": "true", "app.kubernetes.io/name": "triage-worker-read"}' false yes | $K apply -f - >/dev/null
+$K -n apps wait --for=condition=Ready pod/probe-act pod/probe-read --timeout=120s >/dev/null
+TA=http://triage-api.apps.svc:8080
+block apps probe-act http://litellm.ai-platform.svc:4000/health/liveliness "triage: act worker cannot reach LiteLLM"
+reach apps probe-read http://litellm.ai-platform.svc:4000/health/liveliness "triage: read worker reaches LiteLLM"
+reach apps probe-read http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "triage: read worker reaches Prometheus"
+block apps probe-act http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "triage: act worker cannot query Prometheus"
+if $K -n apps get deploy triage-api >/dev/null 2>&1; then
+  AM=alertmanager-kube-prometheus-stack-alertmanager-0
+  if $K -n observability exec $AM -c alertmanager -- wget -qO- -T 5 $TA/healthz >/dev/null 2>&1; then
+    ok "triage: Alertmanager reaches the webhook"; else bad "triage: Alertmanager cannot reach the webhook"; fi
+  block observability outsider $TA/healthz "triage: other observability pods cannot reach the webhook"
+  block apps plain $TA/healthz "triage: other apps pods cannot reach the webhook"
+  block apps probe-read http://triage-api.apps.svc:8090/healthz "triage: approval page is not reachable inside the cluster"
+  c=$($K -n observability exec $AM -c alertmanager -- wget -S -qO- -T 5 --post-data='{}' $TA/v1/alertmanager 2>&1 | grep -o 'HTTP/1.[01] [0-9]*' | tail -1 || true)
+  case "$c" in *401) ok "triage: webhook rejects requests without the token";; *) bad "triage: webhook without token got '$c'";; esac
+else
+  echo "skip  triage-api checks (not deployed)"
+fi
+$K -n apps delete pod probe-act probe-read --now >/dev/null 2>&1
+
 echo "--- PII redaction (OTel Collector, docs/security.md LLM02)"
 # Masking at the collector only works if it is on every pipeline and nothing can go around it.
 pii_pipes=$($K -n observability get cm otel-collector -o jsonpath='{.data.relay}' | python3 -c '

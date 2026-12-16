@@ -105,6 +105,31 @@ spec:
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }
 ---
+# Alert-triage agent: both workers share one client identity; triage-api has its own.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: triage-worker-temporal-client
+  namespace: apps
+spec:
+  secretName: triage-worker-temporal-client-tls
+  commonName: triage-worker
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: triage-api-temporal-client
+  namespace: apps
+spec:
+  secretName: triage-api-temporal-client-tls
+  commonName: triage-api
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
 # The CLI, ingest and eval scripts on this Mac. scripts/temporal-client-cert.sh copies it to
 # ~/.config/aiops-ca/temporal/ (mode 600).
 apiVersion: cert-manager.io/v1

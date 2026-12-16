@@ -1,7 +1,19 @@
 # 告警分流與自動修復 agent 規格 · Alert-triage and remediation agent spec
 
-狀態：草案，2026-12-16。設計決策見 [ADR 0004](adr/0004-triage-agent-remediation-model.md)。
-Status: draft, 2026-12-16. Design decisions are in [ADR 0004](adr/0004-triage-agent-remediation-model.md).
+狀態：M1–M3 已實作（2026-12-16），M4（GitOps PR）未做。設計決策見 [ADR 0004](adr/0004-triage-agent-remediation-model.md)。
+Status: M1–M3 implemented (2026-12-16); M4 (GitOps PRs) not yet. Design decisions are in [ADR 0004](adr/0004-triage-agent-remediation-model.md).
+
+## 0. 實作狀態 · Implementation status
+
+| 項目 · Item | 位置 · Where | 中文 | English |
+|---|---|---|---|
+| Workflow 與 activity · Workflow and activities | `workers/triage/` | `TriageWorkflow`、`gather_context`、`diagnose`、`verify`、`remediate`；check_policy 是 `policy.py` 的純函式。 | `TriageWorkflow`, `gather_context`, `diagnose`, `verify`, `remediate`; check_policy is a pure function in `policy.py`. |
+| Runbook 搜尋 · Runbook search | `docs/runbooks/` → RAG | 直接呼叫 rag worker 的 `retrieve` activity（task queue `rag`，`path_prefix="runbooks/"`），triage 不需要資料庫權限。 | Calls the rag worker's `retrieve` activity directly (task queue `rag`, `path_prefix="runbooks/"`), so triage needs no database access. |
+| 報告 · Report | workflow 結果、核准頁 · workflow result, approval page | 先存在 workflow 結果和 query 裡（Temporal 保留 30 天）；`triage` 資料庫和 Grafana annotation 延後。 | Kept in the workflow result and query for now (Temporal keeps 30 days); the `triage` database and Grafana annotation come later. |
+| 設定類動作 · Config actions | `policy.py` | `rollback_deployment`、`raise_memory_limit` 目前只**提出**，policy 一律升級並在報告寫明需要 PR（M4）。 | `rollback_deployment` and `raise_memory_limit` are **proposed only**: policy escalates and the report says a PR is needed (M4). |
+| 核准 · Approval | `https://triage.aiops.localhost` | 核准需要另一把 `TRIAGE_APPROVER_KEY`（和 webhook token 分開）；頁面無 JavaScript、嚴格 CSP。 | Approving needs a separate `TRIAGE_APPROVER_KEY` (not the webhook token); the page has no JavaScript and a strict CSP. |
+| Demo 與故障注入 · Demo and faults | `workers/demo/shop_api.py`、`scripts/chaos.sh` | `stuck`、`errors`、`crash`、`oom`、`protected`、`reset`。 | `stuck`, `errors`, `crash`, `oom`, `protected`, `reset`. |
+| 告警 · Alerts | `deploy/apps/triage-agent/alerts.yaml` | `AppsPodCrashLooping`、`AppsContainerOOMKilled`、`ShopApiUnavailable`、`ShopApiHighErrorRate`。 | Same four alerts. |
 
 ## 1. 目標 · Goal
 

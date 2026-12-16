@@ -152,3 +152,51 @@ spec:
               component: ssrf-proxy
       ports:
         - { protocol: TCP, port: 8082 }
+---
+# Alert-triage agent (docs/triage-agent.md §8). The read worker (role temporal-worker: Temporal,
+# LiteLLM, OTel) also queries Prometheus for evidence and verification. The act worker is a
+# temporal-client (Temporal and OTel only) plus the API server: it can never reach LiteLLM.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: triage-reader-prometheus-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: triage-worker-read
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - { protocol: TCP, port: 9090 }
+---
+# triage-api: only Alertmanager may post to the webhook port; the approval page (8090) is reached
+# only through the Gateway. Two ports so one cannot be used for the other.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: triage-api-ingress
+  namespace: apps
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: triage-api
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: observability
+            app.kubernetes.io/name: alertmanager
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8090", protocol: TCP }

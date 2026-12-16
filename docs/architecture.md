@@ -263,6 +263,9 @@ flowchart LR
 - **指標：** 用 Prometheus 收，GenAI 指標只留 `gen_ai.*` 標籤，避免高基數。
 - **分散式 trace：** 一個請求從 rag-api 經 Temporal（`TracingInterceptor` 把 context 放進 workflow header）到 rag-worker 的每個 activity，再到 LiteLLM（httpx 自動帶 `traceparent`），全部是同一個 trace，存在 Tempo，在 Grafana 用 TraceQL 查。
 - **Tail sampling：** Collector 等一個 trace 結束（最多 60 秒）再整條決定要不要留：有錯誤的、超過 30 秒的一律保留，其他留 20%，只套用在送 Tempo 的那條 pipeline；Phoenix 仍然收全部。2026-12-16 用 36 個合成 trace 驗證：錯誤 3/3、慢 3/3、正常 6/30 進 Tempo。
+- **從 span 算出 RED 指標：** Collector 的 `spanmetrics` 和 `servicegraph` connector 在取樣**之前**算出每個服務的請求數、錯誤和延遲直方圖，以及服務之間的呼叫關係，所以指標涵蓋每個請求。延遲的資料點帶 exemplar（trace id），在 Grafana 點一下就跳到那條 trace。
+- **SLO：** rag-api 可用性 99 %、95 % 在 40 秒內回答；multi-window multi-burn-rate 告警（14.4 倍 page、6 倍 ticket），用 promtool 單元測試（`scripts/test-slo.sh`），見 [runbooks/rag-api-slo.md](runbooks/rag-api-slo.md)。
+- **AI Ops Overview 儀表板：** SLO、燃燒率、觸發中的告警、請求與延遲、每段 p95、服務關係圖、LLM token 和影子成本、Temporal 健康狀態在同一頁。
 - **Trace 和 log 互相跳轉：** Python log 每行帶 `trace_id=`；Grafana 從 Loki 的 log 行可以點到 Tempo 的 trace，從 span 也可以查回那段時間的 log。
 - **LLM trace：** 同一批 span 也送到 Phoenix，看 prompt、回應和 token；評估實驗也在 Phoenix 跑。
 - **日誌：** Pod 日誌、audit log、Falco 事件由 Alloy 送到 Loki。
@@ -273,6 +276,9 @@ flowchart LR
 - **Metrics:** Prometheus collects them. GenAI metrics keep only `gen_ai.*` labels to avoid high cardinality.
 - **Distributed traces:** one request is one trace from rag-api through Temporal (`TracingInterceptor` carries the context in workflow headers) to every rag-worker activity and on to LiteLLM (httpx adds `traceparent`). Tempo stores it; Grafana queries it with TraceQL.
 - **Tail sampling:** the Collector waits for a trace to finish (up to 60 s), then keeps or drops it whole: every trace with an error or slower than 30 s, and 20 % of the rest. This applies only to the Tempo pipeline; Phoenix still gets everything. Verified on 2026-12-16 with 36 synthetic traces: errors 3/3, slow 3/3, normal 6/30 reached Tempo.
+- **RED metrics from spans:** the Collector's `spanmetrics` and `servicegraph` connectors compute per-service request counts, errors, latency histograms and the call graph **before** sampling, so the metrics cover every request. Latency points carry exemplars (trace ids); one click in Grafana opens the trace.
+- **SLOs:** rag-api 99 % availability and 95 % of answers within 40 s, with multi-window multi-burn-rate alerts (14.4x pages, 6x tickets) unit-tested with promtool (`scripts/test-slo.sh`); see [runbooks/rag-api-slo.md](runbooks/rag-api-slo.md).
+- **AI Ops Overview dashboard:** SLOs, burn rates, firing alerts, requests and latency, p95 per hop, the service graph, LLM tokens and shadow cost, and Temporal health on one page.
 - **Traces and logs link both ways:** every Python log line carries `trace_id=`; Grafana jumps from a Loki line to its trace in Tempo and from a span back to the logs around it.
 - **LLM traces:** the same spans also go to Phoenix for prompts, responses and tokens; the evaluation experiments run there too.
 - **Logs:** Alloy ships Pod logs, the audit log and Falco events to Loki.

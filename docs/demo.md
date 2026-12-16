@@ -22,6 +22,14 @@ Before: `scripts/chaos.sh reset`; open Grafana "AI Ops Overview", `https://triag
 | 7 | 5 分鐘後看報告 · read the report after 5 min | 驗證告警解除，產出事後報告草稿（時間軸、證據、決策）。 · It verifies the alert cleared and drafts a postmortem (timeline, evidence, decisions). |
 | 8 | `scripts/chaos.sh protected` | 目標是平台元件 → policy 擋下，只升級不動手。 · The target is a platform component → policy blocks it; escalate only. |
 
+### 實測結果（2026-12-16）· Measured run (2026-12-16)
+
+| 情境 · Scenario | 結果 · Result |
+|---|---|
+| `stuck`（run `triage-126035cf87d2d261-20261216152431322`） | 注入後約 3 分鐘告警觸發；LLM 約 25 秒診斷為死結並提出 `restart_deployment`（high），引用 5 筆證據與 `deployment-unavailable.md`。核准後 1 秒內重啟，80 秒後 Alertmanager 回報解除，5 分鐘驗證通過：**remediated**。 · The alert fired ~3 min after injection; the LLM diagnosed a deadlock in ~25 s and proposed `restart_deployment` (high), citing 5 evidence items and `deployment-unavailable.md`. The restart ran within 1 s of approval, Alertmanager reported resolved 80 s later, and the 5-minute verify passed: **remediated**. |
+| `protected`（目標 rag-worker） | LLM 提出 `rollback_deployment`；policy 以兩個理由拒絕（設定類動作需 PR、目標在保護清單）→ **escalated**，沒有任何動作。 · The LLM proposed `rollback_deployment`; policy denied it for two reasons (config action needs a PR, protected target) → **escalated**, no action taken. |
+| 核准前告警自行解除 · Alert cleared before approval | **resolved_itself**，沒有動手。 · **resolved_itself**, no action taken. |
+
 ## 面試常問的取捨 · Trade-offs interviewers ask about
 
 | 問題 · Question | 回答重點 · Answer |

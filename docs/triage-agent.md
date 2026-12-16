@@ -1,7 +1,7 @@
 # 告警分流與自動修復 agent 規格 · Alert-triage and remediation agent spec
 
-狀態：M1–M3 已實作（2026-12-16），M4（GitOps PR）未做。設計決策見 [ADR 0004](adr/0004-triage-agent-remediation-model.md)。
-Status: M1–M3 implemented (2026-12-16); M4 (GitOps PRs) not yet. Design decisions are in [ADR 0004](adr/0004-triage-agent-remediation-model.md).
+狀態：M1–M3 已實作，「卡住的 Pod」閉環已實測為 remediated（2026-12-16）；M4（GitOps PR）未做。設計決策見 [ADR 0004](adr/0004-triage-agent-remediation-model.md)。
+Status: M1–M3 implemented; the stuck-Pod loop was run end to end to `remediated` (2026-12-16). M4 (GitOps PRs) not yet. Design decisions are in [ADR 0004](adr/0004-triage-agent-remediation-model.md).
 
 ## 0. 實作狀態 · Implementation status
 

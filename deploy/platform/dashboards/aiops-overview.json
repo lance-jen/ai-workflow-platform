@@ -486,7 +486,7 @@
       }
     },
     {
-      "type": "nodegraph",
+      "type": "nodeGraph",
       "title": "Service graph (Tempo service map from Collector servicegraph metrics)",
       "id": 11,
       "datasource": {

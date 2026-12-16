@@ -1,0 +1,63 @@
+# Run with scripts/test-slo.sh: it extracts spec.groups from the PrometheusRule into rules.yaml.
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+tests:
+  # 10 requests a minute, 3 of them 5xx (30 % errors): the fast availability alert pages.
+  - interval: 1m
+    input_series:
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}'
+        values: '0+3x90'
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_UNSET"}'
+        values: '0+7x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: RagApiAvailabilityBudgetBurnFast
+        exp_alerts:
+          - exp_labels: { severity: critical, slo: rag-api-availability }
+            exp_annotations:
+              summary: "RAG API is burning its 99 % availability budget 14x too fast"
+              description: "30% of /v1/ask requests failed over the last hour (budget 1 %)."
+              runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"
+  # 1 error in 200 requests (0.5 %) stays inside a 1 % budget: nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}'
+        values: '0+0.05x90'
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_UNSET"}'
+        values: '0+9.95x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: RagApiAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: RagApiAvailabilityBudgetBurnSlow
+        exp_alerts: []
+  # Errors that stopped 30 min ago: the 1 h window is still high but the 5 min window is clean,
+  # so the page resolves instead of firing for an incident that is already over.
+  - interval: 1m
+    input_series:
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}'
+        values: '0+3x40 120+0x50'
+      - series: 'traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_UNSET"}'
+        values: '0+7x90'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: RagApiAvailabilityBudgetBurnFast
+        exp_alerts: []
+  # 80 % of answers take over 40 s (above the 14.4 x 5 % = 72 % threshold): the fast latency alert pages.
+  - interval: 1m
+    input_series:
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}'
+        values: '0+2x90'
+      - series: 'traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}'
+        values: '0+10x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: RagApiLatencyBudgetBurnFast
+        exp_alerts:
+          - exp_labels: { severity: critical, slo: rag-api-latency }
+            exp_annotations:
+              summary: "RAG API answers are too slow: latency budget burning 14x too fast"
+              description: "80% of /v1/ask requests took over 40 s in the last hour (budget 5 %)."
+              runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"

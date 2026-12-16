@@ -1,0 +1,107 @@
+# SLOs for the RAG API (the entry point Dify and users call), from Collector span metrics.
+#   Availability: 99 % of POST /v1/ask return without a server error (5xx marks the span ERROR).
+#   Latency:      95 % of POST /v1/ask finish within 40 s (a local 8B model answers in ~20-30 s).
+# Multi-window, multi-burn-rate alerts (Google SRE workbook, ch. 5): page when the budget burns
+# 14.4x too fast over 1 h (2 % of a 30-day budget gone) and still burning over the last 5 min;
+# ticket at 6x over 6 h confirmed over 30 min. Prometheus keeps 2 days here, so the 1-day / 3-day
+# tier is left out. Tests: scripts/test-slo.sh (promtool, tests/rag-api-slo.test.yaml).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rag-api-slo
+  namespace: observability
+  labels: { app.kubernetes.io/part-of: aiops }
+spec:
+  groups:
+    - name: rag-api-slo.recording
+      interval: 60s
+      rules:
+        -
+          record: slo:rag_api_errors:ratio_rate5m
+          expr: |
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[5m]))
+            /
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[5m]))
+        - record: slo:rag_api_errors:ratio_rate30m
+          expr: |
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[30m]))
+            /
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[30m]))
+        - record: slo:rag_api_errors:ratio_rate1h
+          expr: |
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[1h]))
+            /
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[1h]))
+        - record: slo:rag_api_errors:ratio_rate6h
+          expr: |
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[6h]))
+            /
+            sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[6h]))
+        # Slow = not in the <= 40 s bucket (bucket bounds are in milliseconds).
+        - record: slo:rag_api_slow:ratio_rate5m
+          expr: |
+            1 - (
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[5m]))
+              /
+              sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[5m])))
+        - record: slo:rag_api_slow:ratio_rate30m
+          expr: |
+            1 - (
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[30m]))
+              /
+              sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[30m])))
+        - record: slo:rag_api_slow:ratio_rate1h
+          expr: |
+            1 - (
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[1h]))
+              /
+              sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[1h])))
+        - record: slo:rag_api_slow:ratio_rate6h
+          expr: |
+            1 - (
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[6h]))
+              /
+              sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[6h])))
+
+    - name: rag-api-slo.alerts
+      rules:
+        - alert: RagApiAvailabilityBudgetBurnFast
+          expr: |
+            slo:rag_api_errors:ratio_rate1h > (14.4 * 0.01)
+            and slo:rag_api_errors:ratio_rate5m > (14.4 * 0.01)
+          for: 2m
+          labels: { severity: critical, slo: rag-api-availability }
+          annotations:
+            summary: "RAG API is burning its 99 % availability budget 14x too fast"
+            description: "{{ $value | humanizePercentage }} of /v1/ask requests failed over the last hour (budget 1 %)."
+            runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"
+        - alert: RagApiAvailabilityBudgetBurnSlow
+          expr: |
+            slo:rag_api_errors:ratio_rate6h > (6 * 0.01)
+            and slo:rag_api_errors:ratio_rate30m > (6 * 0.01)
+          for: 15m
+          labels: { severity: warning, slo: rag-api-availability }
+          annotations:
+            summary: "RAG API availability budget is burning 6x too fast"
+            description: "{{ $value | humanizePercentage }} of /v1/ask requests failed over 6 hours (budget 1 %)."
+            runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"
+        - alert: RagApiLatencyBudgetBurnFast
+          expr: |
+            slo:rag_api_slow:ratio_rate1h > (14.4 * 0.05)
+            and slo:rag_api_slow:ratio_rate5m > (14.4 * 0.05)
+          for: 2m
+          labels: { severity: critical, slo: rag-api-latency }
+          annotations:
+            summary: "RAG API answers are too slow: latency budget burning 14x too fast"
+            description: "{{ $value | humanizePercentage }} of /v1/ask requests took over 40 s in the last hour (budget 5 %)."
+            runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"
+        - alert: RagApiLatencyBudgetBurnSlow
+          expr: |
+            slo:rag_api_slow:ratio_rate6h > (6 * 0.05)
+            and slo:rag_api_slow:ratio_rate30m > (6 * 0.05)
+          for: 15m
+          labels: { severity: warning, slo: rag-api-latency }
+          annotations:
+            summary: "RAG API latency budget is burning 6x too fast"
+            description: "{{ $value | humanizePercentage }} of /v1/ask requests took over 40 s over 6 hours (budget 5 %)."
+            runbook_url: "https://github.com/lance-jen/ai-workflow-platform/blob/main/docs/runbooks/rag-api-slo.md"

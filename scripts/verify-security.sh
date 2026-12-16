@@ -216,8 +216,10 @@ if tcp observability outsider phoenix-svc.observability.svc:6006; then bad "pii:
 if tcp observability outsider loki.observability.svc:3100; then bad "pii: other observability pod reached Loki"; else ok "pii: other observability pods cannot reach Loki"; fi
 pii_tempo=$($K -n observability get cm otel-collector -o jsonpath='{.data.relay}' | python3 -c '
 import sys, yaml
-print(any(e.endswith("/tempo") for e in yaml.safe_load(sys.stdin)["service"]["pipelines"]["traces"]["exporters"]))')
-[ "$pii_tempo" = "True" ] && ok "pii: Tempo is fed from the redacted traces pipeline" || bad "pii: Tempo is not on the collector traces pipeline"
+p = yaml.safe_load(sys.stdin)["service"]["pipelines"]
+tempo = [v for k, v in p.items() if k.startswith("traces") and any(e.endswith("/tempo") for e in v["exporters"])]
+print(bool(tempo) and all("transform/pii-redact" in v["processors"] for k, v in p.items() if k.startswith("traces")))')
+[ "$pii_tempo" = "True" ] && ok "pii: every traces pipeline (Phoenix, sampled Tempo) masks PII" || bad "pii: a traces pipeline skips redaction or Tempo is not fed"
 if tcp apps worker tempo.observability.svc:4317; then bad "pii: worker reached Tempo directly (bypasses redaction)"; else ok "pii: worker cannot write to Tempo directly"; fi
 if tcp observability outsider tempo.observability.svc:4317; then bad "pii: other observability pod reached Tempo ingest"; else ok "pii: other observability pods cannot write to Tempo"; fi
 if tcp observability outsider tempo.observability.svc:3200; then bad "pii: other observability pod queried Tempo"; else ok "pii: other observability pods cannot query Tempo"; fi

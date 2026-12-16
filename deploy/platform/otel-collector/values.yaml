@@ -1,5 +1,6 @@
 # OpenTelemetry Collector: the single OTLP endpoint for workers and LiteLLM.
-#   traces  -> Phoenix (LLM traces, evals) and Tempo (distributed traces, TraceQL in Grafana)
+#   traces  -> Phoenix: every trace (LLM audit, evals)
+#           -> Tempo: tail-sampled (errors, slow requests, and a share of the rest)
 #   metrics -> Prometheus exporter, scraped through the ServiceMonitor (gen_ai.* metrics)
 #   logs    -> Loki (OTLP endpoint)
 fullnameOverride: otel-collector
@@ -80,6 +81,26 @@ config:
             - replace_pattern(body, "\\b\\d{4}[ -]?\\d{4}[ -]?\\d{4}[ -]?\\d{4}\\b", "<CARD>")
             - replace_all_patterns(attributes, "value", "(\\+?886[ -]?|\\b0)9\\d{2}[ -]?\\d{3}[ -]?\\d{3}\\b", "<PHONE>")
             - replace_pattern(body, "(\\+?886[ -]?|\\b0)9\\d{2}[ -]?\\d{3}[ -]?\\d{3}\\b", "<PHONE>")
+    # Tail sampling for Tempo: decide per whole trace once it has had time to finish, so a
+    # trace is kept or dropped as a unit (head sampling would decide before knowing it failed).
+    # Works because there is one collector replica; with several, a loadbalancing exporter
+    # keyed on trace id must route every span of a trace to the same replica first.
+    # decision_wait must outlast a request: a RAG answer takes ~20-30 s. Workflows that wait
+    # hours (the triage agent's approval) cannot be sampled as one trace this way.
+    tail_sampling:
+      decision_wait: 60s
+      num_traces: 5000
+      expected_new_traces_per_sec: 10
+      policies:
+        - name: errors
+          type: status_code
+          status_code: { status_codes: [ERROR] }
+        - name: slow
+          type: latency
+          latency: { threshold_ms: 30000 }
+        - name: baseline
+          type: probabilistic
+          probabilistic: { sampling_percentage: 20 }
   exporters:
     otlphttp/phoenix:
       endpoint: http://phoenix-svc.observability.svc:6006
@@ -98,7 +119,11 @@ config:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, transform/pii-redact, batch]
-        exporters: [otlphttp/phoenix, otlp/tempo]
+        exporters: [otlphttp/phoenix]
+      traces/tempo:
+        receivers: [otlp]
+        processors: [memory_limiter, transform/pii-redact, tail_sampling, batch]
+        exporters: [otlp/tempo]
       metrics:
         receivers: [otlp]
         processors: [memory_limiter, transform/genai-metric-labels, batch]

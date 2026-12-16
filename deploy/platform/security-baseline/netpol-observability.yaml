@@ -57,3 +57,32 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: loki
+---
+# Tempo: spans only from the collector (after PII masking), TraceQL queries from Grafana,
+# /metrics from Prometheus. Same port 3200 serves queries and metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tempo-ingress
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tempo
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: opentelemetry-collector
+      ports:
+        - { port: 4317, protocol: TCP }
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - { port: 3200, protocol: TCP }

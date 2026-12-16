@@ -30,10 +30,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Awaitable, Callable
 from urllib.parse import parse_qs, urlsplit
 
+from opentelemetry import context as otel_context
+from opentelemetry import propagate, trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
 from . import TASK_QUEUE
 from .models import AskInput, AskResult
 
 log = logging.getLogger("rag.api")
+tracer = trace.get_tracer("rag.api")
 
 MAX_BODY = 16 * 1024
 MAX_QUESTION = 2000
@@ -103,18 +108,31 @@ def authorized(header: str | None, token: str) -> bool:
     return hmac.compare_digest(header[len("Bearer "):].strip().encode(), token.encode())
 
 
+async def _in_context(ctx: otel_context.Context, ask: Ask, inp: AskInput) -> AskResult:
+    """Run ask on the event loop thread inside the HTTP request's trace context.
+
+    run_coroutine_threadsafe does not carry contextvars across threads, so without this the
+    Temporal client would start the workflow with no parent span and the trace would break."""
+    token = otel_context.attach(ctx)
+    try:
+        return await ask(inp)
+    finally:
+        otel_context.detach(token)
+
+
 def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout: float = 300):
     class Handler(BaseHTTPRequestHandler):
-        def _send(self, code: int, body: str, ctype: str = "application/json") -> None:
+        def _send(self, code: int, body: str, ctype: str = "application/json") -> int:
             out = body.encode()
             self.send_response(code)
             self.send_header("Content-Type", f"{ctype}; charset=utf-8")
             self.send_header("Content-Length", str(len(out)))
             self.end_headers()
             self.wfile.write(out)
+            return code
 
-        def _error(self, code: int, msg: str) -> None:
-            self._send(code, json.dumps({"error": msg}))
+        def _error(self, code: int, msg: str) -> int:
+            return self._send(code, json.dumps({"error": msg}))
 
         def do_GET(self) -> None:
             if urlsplit(self.path).path == "/healthz":
@@ -125,7 +143,20 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
         def do_POST(self) -> None:
             url = urlsplit(self.path)
             if url.path != "/v1/ask":
-                return self._error(404, "not found")
+                self._error(404, "not found")
+                return
+            # Continue the caller's trace when it sends W3C traceparent; start one otherwise.
+            parent = propagate.extract({k.lower(): v for k, v in self.headers.items()})
+            with tracer.start_as_current_span(
+                "POST /v1/ask", context=parent, kind=SpanKind.SERVER,
+                attributes={"http.request.method": "POST", "http.route": "/v1/ask"},
+            ) as span:
+                code = self._ask(url)
+                span.set_attribute("http.response.status_code", code)
+                if code >= 500:
+                    span.set_status(Status(StatusCode.ERROR))
+
+        def _ask(self, url) -> int:
             if not authorized(self.headers.get("Authorization"), token):
                 return self._error(401, "missing or wrong bearer token")
             length = int(self.headers.get("Content-Length") or 0)
@@ -137,13 +168,14 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
             except BadRequest as e:
                 return self._error(400, str(e))
             try:
-                r = asyncio.run_coroutine_threadsafe(ask(inp), loop).result(timeout)
+                r = asyncio.run_coroutine_threadsafe(
+                    _in_context(otel_context.get_current(), ask, inp), loop).result(timeout)
             except Exception as e:  # never echo the question or answer into logs
                 log.warning("ask failed: %s", type(e).__name__)
                 return self._error(502, f"workflow failed: {type(e).__name__}")
             if parse_qs(url.query).get("format") == ["markdown"]:
                 return self._send(200, to_markdown(r), "text/markdown")
-            self._send(200, json.dumps(asdict(r), ensure_ascii=False))
+            return self._send(200, json.dumps(asdict(r), ensure_ascii=False))
 
         def log_message(self, fmt: str, *args) -> None:  # request line and status only
             log.info("%s %s %s", self.command, urlsplit(self.path).path, args[1] if len(args) > 1 else "")
@@ -163,10 +195,14 @@ def temporal_ask(client) -> Ask:
 def main() -> None:
     from temporalio.client import Client
 
+    from temporalio.contrib.opentelemetry import TracingInterceptor
+
     from .codec import codec_from_env, data_converter
+    from .telemetry import setup_logging, setup_otel
     from .temporal_tls import tls_config
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    setup_logging()
+    setup_otel("rag-api", with_metrics=False)
     token = os.environ.get("RAG_API_TOKEN", "").strip()
     if len(token) < 24:
         raise SystemExit("RAG_API_TOKEN is not set (or shorter than 24 characters)")
@@ -175,6 +211,7 @@ def main() -> None:
     client = asyncio.run_coroutine_threadsafe(Client.connect(
         os.environ.get("TEMPORAL_ADDRESS", "temporal-frontend.temporal.svc:7233"),
         namespace=os.environ.get("TEMPORAL_NAMESPACE", "default"),
+        interceptors=[TracingInterceptor()],  # StartWorkflow span; context travels in Temporal headers
         tls=tls_config(default_dir=None) or False,
         data_converter=data_converter(codec_from_env(local_file=None)),
     ), loop).result(60)

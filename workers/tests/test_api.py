@@ -106,3 +106,44 @@ def test_rewrite_flag_json_and_form():
     assert parse_request(b"question=q&rewrite=false", form).rewrite is False
     with pytest.raises(BadRequest):
         parse_request(b'{"question": "q", "rewrite": "yes"}')
+
+
+def test_trace_context_reaches_the_workflow_start(monkeypatch):
+    """An incoming W3C traceparent continues into ask(), which runs on another thread's loop."""
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry import trace
+
+    import rag.api as api
+
+    exporter = InMemorySpanExporter()
+    tp = TracerProvider()
+    tp.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(api, "tracer", tp.get_tracer("test"))
+    seen_trace = []
+
+    async def ask(inp: AskInput) -> AskResult:
+        seen_trace.append(trace.get_current_span().get_span_context().trace_id)
+        return AskResult("ok", True, [], "m", 1, 1)
+
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ask, TOKEN, loop, timeout=5))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{srv.server_port}/v1/ask", data=b'{"question": "q"}', method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}",
+                     "traceparent": f"00-{trace_id}-00f067aa0ba902b7-01"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 200
+    finally:
+        srv.shutdown()
+        loop.call_soon_threadsafe(loop.stop)
+
+    assert seen_trace == [int(trace_id, 16)]
+    (span,) = exporter.get_finished_spans()
+    assert span.name == "POST /v1/ask" and span.attributes["http.response.status_code"] == 200
+    assert format(span.context.trace_id, "032x") == trace_id

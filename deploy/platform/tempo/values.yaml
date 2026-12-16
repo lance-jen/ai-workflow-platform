@@ -1,0 +1,34 @@
+# Grafana Tempo, single binary: the trace store for distributed tracing across services.
+#   OTel Collector --OTLP gRPC--> Tempo :4317     Grafana --> Tempo :3200 (TraceQL)
+# Phoenix keeps the LLM view (prompts, evals); Tempo keeps the system view (every hop of a
+# request: rag-api -> Temporal -> rag-worker activities -> LiteLLM), linked to Loki logs.
+# Re-added 2026-12-16 after being dropped for memory (docs/capacity.md); sized small.
+tempo:
+  reportingEnabled: false
+  memBallastSizeMbs: 0
+  retention: 72h
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 384Mi }
+  # Only OTLP: the Collector is the one sender (NetworkPolicy in netpol-observability.yaml).
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+  storage:
+    trace:
+      backend: local
+      local:
+        path: /var/tempo/traces
+      wal:
+        path: /var/tempo/wal
+persistence:
+  enabled: true
+  storageClassName: standard
+  size: 2Gi
+serviceAccount:
+  automountServiceAccountToken: false
+serviceMonitor:
+  enabled: true
+  interval: 60s

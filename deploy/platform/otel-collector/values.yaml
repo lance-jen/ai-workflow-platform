@@ -1,5 +1,5 @@
 # OpenTelemetry Collector: the single OTLP endpoint for workers and LiteLLM.
-#   traces  -> Phoenix (LLM traces, evals)
+#   traces  -> Phoenix (LLM traces, evals) and Tempo (distributed traces, TraceQL in Grafana)
 #   metrics -> Prometheus exporter, scraped through the ServiceMonitor (gen_ai.* metrics)
 #   logs    -> Loki (OTLP endpoint)
 fullnameOverride: otel-collector
@@ -85,6 +85,10 @@ config:
       endpoint: http://phoenix-svc.observability.svc:6006
       headers:
         authorization: "Bearer ${env:PHOENIX_API_KEY}"
+    otlp/tempo:
+      endpoint: tempo.observability.svc:4317
+      tls:
+        insecure: true   # in-cluster, ingress limited to this collector by NetworkPolicy
     otlphttp/loki:
       endpoint: http://loki.observability.svc:3100/otlp
     prometheus:
@@ -94,7 +98,7 @@ config:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, transform/pii-redact, batch]
-        exporters: [otlphttp/phoenix]
+        exporters: [otlphttp/phoenix, otlp/tempo]
       metrics:
         receivers: [otlp]
         processors: [memory_limiter, transform/genai-metric-labels, batch]

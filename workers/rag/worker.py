@@ -9,15 +9,6 @@ import signal
 
 import httpx
 import openai
-from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from psycopg_pool import AsyncConnectionPool
 from temporalio.client import Client
 from temporalio.contrib.opentelemetry import TracingInterceptor
@@ -27,32 +18,16 @@ from temporalio.worker import Worker
 from . import TASK_QUEUE
 from .activities import RagActivities, configure_connection, ensure_schema
 from .codec import codec_from_env, data_converter
+from .telemetry import setup_logging, setup_otel
 from .temporal_tls import tls_config
 from .workflows import AskWorkflow, BackfillLexicalWorkflow, IngestDocumentWorkflow, PruneDocumentsWorkflow
 
 log = logging.getLogger("rag.worker")
 
 
-def setup_otel() -> None:
-    endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
-    if not endpoint:
-        return
-    resource = Resource.create({"service.name": os.environ.get("OTEL_SERVICE_NAME", "rag-worker")})
-    tp = TracerProvider(resource=resource)
-    tp.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
-    trace.set_tracer_provider(tp)
-    metrics.set_meter_provider(
-        MeterProvider(
-            resource=resource,
-            metric_readers=[PeriodicExportingMetricReader(OTLPMetricExporter(), 15_000)],
-        )
-    )
-    HTTPXClientInstrumentor().instrument()  # traceparent on calls to LiteLLM
-
-
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    setup_otel()
+    setup_logging()
+    setup_otel("rag-worker")
 
     # Temporal SDK metrics (task latency, schedule-to-start, slots) on :9090 for Prometheus.
     runtime = Runtime(

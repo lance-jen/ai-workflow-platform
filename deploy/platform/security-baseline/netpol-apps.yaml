@@ -121,6 +121,16 @@ spec:
               app.kubernetes.io/component: frontend
       ports:
         - { protocol: TCP, port: 7233 }
+    # Spans for distributed tracing (OTLP/HTTP); the collector masks PII before Tempo/Phoenix.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: opentelemetry-collector
+      ports:
+        - { protocol: TCP, port: 4318 }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

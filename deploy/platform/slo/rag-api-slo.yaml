@@ -39,29 +39,29 @@ spec:
             (sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask", status_code="STATUS_CODE_ERROR"}[6h])) or on() vector(0))
             /
             sum(rate(traces_span_metrics_calls_total{service_name="rag-api", span_name="POST /v1/ask"}[6h]))
-        # Slow = not in the <= 40 s bucket (bucket bounds are in milliseconds).
+        # Slow = not in the <= 40 s bucket (bounds in milliseconds; Prometheus 3 writes le as "40000.0").
         - record: slo:rag_api_slow:ratio_rate5m
           expr: |
             1 - (
-              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[5m]))
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000.0"}[5m]))
               /
               sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[5m])))
         - record: slo:rag_api_slow:ratio_rate30m
           expr: |
             1 - (
-              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[30m]))
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000.0"}[30m]))
               /
               sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[30m])))
         - record: slo:rag_api_slow:ratio_rate1h
           expr: |
             1 - (
-              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[1h]))
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000.0"}[1h]))
               /
               sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[1h])))
         - record: slo:rag_api_slow:ratio_rate6h
           expr: |
             1 - (
-              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}[6h]))
+              sum(rate(traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000.0"}[6h]))
               /
               sum(rate(traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}[6h])))
 

@@ -48,7 +48,7 @@ tests:
   # 80 % of answers take over 40 s (above the 14.4 x 5 % = 72 % threshold): the fast latency alert pages.
   - interval: 1m
     input_series:
-      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000"}'
+      - series: 'traces_span_metrics_duration_milliseconds_bucket{service_name="rag-api", span_name="POST /v1/ask", le="40000.0"}'
         values: '0+2x90'
       - series: 'traces_span_metrics_duration_milliseconds_count{service_name="rag-api", span_name="POST /v1/ask"}'
         values: '0+10x90'

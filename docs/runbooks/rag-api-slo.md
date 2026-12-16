@@ -7,7 +7,7 @@
 | SLI | 目標 · Objective | 來源 · Source |
 |---|---|---|
 | 可用性 · Availability | 99 % 的 `POST /v1/ask` 沒有 5xx · without a 5xx | Collector spanmetrics `traces_span_metrics_calls_total` |
-| 延遲 · Latency | 95 % 在 40 秒內 · within 40 s | `traces_span_metrics_duration_milliseconds_bucket{le="40000"}` |
+| 延遲 · Latency | 95 % 在 40 秒內 · within 40 s | `traces_span_metrics_duration_milliseconds_bucket{le="40000.0"}` |
 
 **Fast**（critical）= 1 小時內燒掉 30 天預算的 2 %（14.4 倍），5 分鐘仍在燒。**Slow**（warning）= 6 小時 6 倍，30 分鐘確認。
 **Fast** (critical) = 2 % of the 30-day budget gone within 1 h (14.4x), still burning over 5 min. **Slow** (warning) = 6x over 6 h, confirmed over 30 min.

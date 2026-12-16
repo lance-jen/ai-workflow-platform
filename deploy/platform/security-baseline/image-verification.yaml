@@ -1,0 +1,36 @@
+# Supply chain, admission side (docs/supply-chain.md): images from this repo's registry must be
+# signed by this repo's CI on main (cosign keyless: GitHub OIDC identity, Fulcio, Rekor) and carry
+# a signed SPDX SBOM attestation. Audit first: results land in Kyverno PolicyReports; switch to
+# Deny once the workloads run from GHCR instead of images loaded with `kind load`.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-aiops-images
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "ghcr.io/lance-jen/*"
+  attestors:
+    - name: ci
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: "^https://github\\.com/lance-jen/ai-workflow-platform/\\.github/workflows/ci\\.yml@refs/heads/main$"
+  attestations:
+    - name: sbom
+      intoto:
+        type: https://spdx.dev/Document
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(n, n > 0)
+      message: image is not signed by this repository's CI workflow on main
+    - expression: >-
+        images.containers.map(image, verifyAttestationSignatures(image, attestations.sbom, [attestors.ci])).all(n, n > 0)
+      message: image has no SBOM attestation signed by this repository's CI workflow

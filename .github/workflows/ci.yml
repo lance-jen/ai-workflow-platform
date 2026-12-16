@@ -1,0 +1,114 @@
+# CI and supply chain (docs/supply-chain.md).
+#   every push / PR: unit tests, SLO alert tests, secret scan, image build, Trivy scan, SBOM
+#   manual run with publish=true: push the image to GHCR, sign it and attest the SBOM with
+#   cosign keyless (GitHub OIDC -> Fulcio certificate -> Rekor log; no long-lived key anywhere)
+# Every action is pinned to a full commit SHA (tags can be moved); Dependabot bumps them.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Push the image to GHCR and sign it (cosign keyless)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Unit and workflow tests (Temporal time-skipping server)
+        working-directory: workers
+        run: uv run --frozen pytest -q
+      - name: SLO burn-rate alert tests (promtool)
+        run: uv run --no-project --with pyyaml==6.0.2 bash scripts/test-slo.sh
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  image:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write      # used only when publishing
+      id-token: write      # cosign keyless: GitHub OIDC token for Fulcio
+    env:
+      LOCAL: aiops/rag-worker:ci
+      REMOTE: ghcr.io/${{ github.repository_owner }}/rag-worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: workers
+          load: true
+          push: false
+          tags: ${{ env.LOCAL }}
+          provenance: false
+      - name: Trivy report (HIGH and CRITICAL, informational)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.LOCAL }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table
+      - name: Trivy gate (fixable CRITICAL fails the build)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.LOCAL }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          skip-setup-trivy: true
+      - name: SBOM (SPDX, Syft)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.LOCAL }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          artifact-name: sbom.spdx.json
+      - name: Log in to GHCR
+        if: inputs.publish
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: inputs.publish
+      - name: Push, sign and attest the SBOM
+        if: inputs.publish
+        run: |
+          tag="$REMOTE:sha-${GITHUB_SHA::12}"
+          docker tag "$LOCAL" "$tag"
+          docker push "$tag"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")
+          cosign sign --yes "$digest"
+          cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$digest"
+          echo "signed $digest" >> "$GITHUB_STEP_SUMMARY"

@@ -21,6 +21,9 @@ prometheus:
     retentionSize: 4GB
     scrapeInterval: 60s
     evaluationInterval: 60s
+    # Exemplars: span-metric samples carry a trace id (OTel Collector spanmetrics), so Grafana
+    # can jump from a latency point to the trace in Tempo.
+    enableFeatures: [exemplar-storage]
     # Pick up ServiceMonitors / PodMonitors / rules from every namespace and release.
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
@@ -117,9 +120,15 @@ grafana:
           query: '{app="$${__span.tags["service.name"]}"} |= "$${__trace.traceId}"'
         nodeGraph:
           enabled: true
+        serviceMap:
+          datasourceUid: prometheus   # traces_service_graph_* from the Collector servicegraph connector
         search:
           hide: false
   sidecar:
     resources:
       requests: { cpu: 10m, memory: 48Mi }
       limits: { memory: 128Mi }
+    datasources:
+      exemplarTraceIdDestinations:
+        datasourceUid: tempo
+        traceIdLabelName: trace_id

@@ -101,6 +101,24 @@ config:
         - name: baseline
           type: probabilistic
           probabilistic: { sampling_percentage: 20 }
+  # RED metrics and the service graph come from spans, computed here BEFORE tail sampling so
+  # they count every request (Tempo keeps only a sample). The SLOs in dashboards/slo-rules.yaml
+  # are built on these. Exemplars carry the trace id, so a latency point links to its trace.
+  connectors:
+    spanmetrics:
+      histogram:
+        explicit:
+          buckets: [100ms, 500ms, 1s, 5s, 10s, 20s, 30s, 40s, 60s, 120s, 300s]
+      dimensions:
+        - name: http.response.status_code
+      exemplars:
+        enabled: true
+      metrics_flush_interval: 15s
+    servicegraph:
+      latency_histogram_buckets: [100ms, 1s, 5s, 10s, 30s, 60s]
+      store:
+        ttl: 60s
+        max_items: 2000
   exporters:
     otlphttp/phoenix:
       endpoint: http://phoenix-svc.observability.svc:6006
@@ -114,12 +132,15 @@ config:
       endpoint: http://loki.observability.svc:3100/otlp
     prometheus:
       endpoint: "${env:MY_POD_IP}:8889"
+      enable_open_metrics: true             # exemplars need the OpenMetrics format
+      resource_to_telemetry_conversion:
+        enabled: true                       # service.name -> service_name label on span metrics
   service:
     pipelines:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, transform/pii-redact, batch]
-        exporters: [otlphttp/phoenix]
+        exporters: [otlphttp/phoenix, spanmetrics, servicegraph]
       traces/tempo:
         receivers: [otlp]
         processors: [memory_limiter, transform/pii-redact, tail_sampling, batch]
@@ -127,6 +148,10 @@ config:
       metrics:
         receivers: [otlp]
         processors: [memory_limiter, transform/genai-metric-labels, batch]
+        exporters: [prometheus]
+      metrics/spans:
+        receivers: [spanmetrics, servicegraph]
+        processors: [memory_limiter, batch]
         exporters: [prometheus]
       logs:
         receivers: [otlp]

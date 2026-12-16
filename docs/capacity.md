@@ -50,7 +50,8 @@ Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 12
 | Temporal（frontend、history、matching、worker、UI、admintools）+ CloudNativePG operator + Postgres | 閒置實測 · measured (idle) ~0.4 GiB |
 | kube-prometheus-stack（保留 2 天、60 s scrape · 2-day retention, 60 s scrape） | 實測約 1.2 GiB（Prometheus 0.46、Grafana + sidecars 0.51）<br/>~1.2 GiB measured (Prometheus 0.46, Grafana + sidecars 0.51) |
 | Loki (single binary) + Alloy (2) + OTel Collector | 實測 · measured ~0.6 GiB |
-| Phoenix（traces 和 evals，取代 Tempo · traces and evals; replaces Tempo） | 實測 · measured ~0.45 GiB |
+| Phoenix（LLM traces 和 evals · LLM traces and evals） | 實測 · measured ~0.45 GiB |
+| Tempo（單一 binary，保留 72 小時，2 Gi PVC · single binary, 72 h retention, 2 Gi PVC）；2026-12-16 為分散式 tracing 加回 · re-added 2026-12-16 for distributed tracing | 實測 · measured 73Mi（上限 · limit 384 Mi） |
 | LiteLLM（1 worker，用 Postgres · 1 worker, Postgres-backed） | 實測約 0.7 GiB，上限 1.5 GiB；Prisma migration Job 峰值超過 1 GiB（上限 2 GiB，只在 sync 時執行）<br/>~0.7 GiB measured, limit 1.5 GiB; its Prisma migration Job peaks above 1 GiB (limit 2 GiB, runs only on sync) |
 | Workers (2) | 規劃 · planned ~0.5 GiB |
 | **2026-12-10 實測（不含 LiteLLM 和 worker）· Measured 2026-12-10 (everything but LiteLLM and workers)** | **Pod 約 7.0 GiB，節點約 8.3 GiB；單 kube-apiserver 1.7 GiB · ~7.0 GiB pods, ~8.3 GiB nodes; kube-apiserver alone 1.7 GiB** |
@@ -64,7 +65,7 @@ Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 12
 | 中文 | English |
 |---|---|
 | 關掉 Kyverno 的 background、cleanup、reports controller（約 210 Mi）。 | Kyverno background, cleanup and reports controllers disabled (~210 Mi). |
-| 拿掉 Tempo：OpenTelemetry traces 只送 Phoenix（約 300 Mi）。 | Tempo dropped: OpenTelemetry traces go to Phoenix only (~300 Mi). |
+| Tempo 曾經拿掉省約 300 Mi；2026-12-16 為分散式 tracing 加回，記憶體上限壓在 384 Mi、保留 72 小時。 | Tempo was dropped to save ~300 Mi and re-added on 2026-12-16 for distributed tracing, capped at 384 Mi with 72 h retention. |
 | 我們能控制的 chart 都設了記憶體上限；Cilium agent 只設 request，因為它被 OOM kill 會切斷節點網路。 | Memory limits on every chart we control; the Cilium agent keeps requests only, because an OOM kill would cut the node's networking. |
 
 ## 如何檢查 · How to check

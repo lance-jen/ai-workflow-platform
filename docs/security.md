@@ -19,7 +19,7 @@ Defense in depth across four layers. Status: **done** = manifest in this repo an
 - **嘗試該被允許的操作。**
 - **最後檢查 audit log。**
 
-最近一次執行：59 通過，0 失敗（2026-12-15）。
+最近一次執行：63 通過，0 失敗（2026-12-16）。
 
 Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be denied:**
@@ -37,7 +37,7 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be allowed.**
 - **checks the audit log.**
 
-Last run: 59 passed, 0 failed (2026-12-15).
+Last run: 63 passed, 0 failed (2026-12-16).
 
 ## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
 
@@ -97,7 +97,7 @@ Last run: 59 passed, 0 failed (2026-12-15).
 |---|---|
 | **位置：** OTel Collector 的 `transform/pii-redact` processor（`deploy/platform/otel-collector/values.yaml`），套用在 traces 和 logs pipeline。rag-worker 和 LiteLLM 都不用改程式。 | **Where:** the OTel Collector's `transform/pii-redact` processor (`deploy/platform/otel-collector/values.yaml`) on the traces and logs pipelines. Neither rag-worker nor LiteLLM changes. |
 | **遮罩項目：** email → `<EMAIL>`、身分證 → `<TW_ID>`、手機和市話 → `<PHONE>`、16 位數卡號 → `<CARD>`。 | **Masked:** email → `<EMAIL>`, Taiwan national ID → `<TW_ID>`, mobile and landline numbers → `<PHONE>`, 16-digit card numbers → `<CARD>`. |
-| **沒有繞道：** Phoenix 只接受 Collector 和 Gateway 的連線，Loki 只接受 Collector、Alloy 和 Grafana（`netpol-observability.yaml`）。加上這條之前，observability namespace 沒有任何 NetworkPolicy，同 namespace 的 pod 可以直接寫入 Phoenix，是 `verify-security.sh` 抓到的。 | **No way around it:** Phoenix accepts only the Collector and the Gateway, Loki only the Collector, Alloy and Grafana (`netpol-observability.yaml`). Before this the observability namespace had no NetworkPolicy and any pod in it could write to Phoenix directly; `verify-security.sh` caught it. |
+| **沒有繞道：** Phoenix 只接受 Collector 和 Gateway 的連線，Loki 只接受 Collector、Alloy 和 Grafana，Tempo 只接受 Collector 寫入、Grafana 和 Prometheus 查詢（`netpol-observability.yaml`）。加上這條之前，observability namespace 沒有任何 NetworkPolicy，同 namespace 的 pod 可以直接寫入 Phoenix，是 `verify-security.sh` 抓到的。 | **No way around it:** Phoenix accepts only the Collector and the Gateway, Loki only the Collector, Alloy and Grafana, and Tempo only writes from the Collector and queries from Grafana and Prometheus (`netpol-observability.yaml`). Before this the observability namespace had no NetworkPolicy and any pod in it could write to Phoenix directly; `verify-security.sh` caught it. |
 | **驗證：** 送出含假 email、手機、身分證、卡號的問題，Phoenix 裡 `retrieve`、`rewrite_query`、`generate` 三個 span 只看得到遮罩符號，原值 0 筆。 | **Verified:** a question with a fake email, phone, ID and card number shows only the placeholders in the `retrieve`, `rewrite_query` and `generate` spans in Phoenix; no raw value. |
 | **限制：** 只用 regex，抓得到格式固定的識別碼，抓不到自由文字裡的人名、地址（需要 NER，例如 Presidio，中文效果有限）。模型和 LiteLLM 仍看到原文；Phoenix 實驗結果是評估腳本經 REST 直接上傳，不經過 Collector（內容是固定的評估題，沒有個資）；log 規則已設定，但只實測了 trace。 | **Limits:** regex only, so fixed-format identifiers are caught but names and addresses in free text are not (that needs NER such as Presidio, which is weak on Chinese). The model and LiteLLM still see the original text; Phoenix experiment results are uploaded by the eval runner over REST, not through the Collector (they hold the fixed eval questions, no personal data); the log rules are configured but only traces were tested end to end. |
 

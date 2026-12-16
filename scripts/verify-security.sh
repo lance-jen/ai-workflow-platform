@@ -214,6 +214,13 @@ if tcp apps worker phoenix-svc.observability.svc:6006; then bad "pii: worker rea
 if tcp apps worker loki.observability.svc:3100; then bad "pii: worker reached Loki directly (bypasses redaction)"; else ok "pii: worker cannot write to Loki directly"; fi
 if tcp observability outsider phoenix-svc.observability.svc:6006; then bad "pii: other observability pod reached Phoenix"; else ok "pii: other observability pods cannot reach Phoenix"; fi
 if tcp observability outsider loki.observability.svc:3100; then bad "pii: other observability pod reached Loki"; else ok "pii: other observability pods cannot reach Loki"; fi
+pii_tempo=$($K -n observability get cm otel-collector -o jsonpath='{.data.relay}' | python3 -c '
+import sys, yaml
+print(any(e.endswith("/tempo") for e in yaml.safe_load(sys.stdin)["service"]["pipelines"]["traces"]["exporters"]))')
+[ "$pii_tempo" = "True" ] && ok "pii: Tempo is fed from the redacted traces pipeline" || bad "pii: Tempo is not on the collector traces pipeline"
+if tcp apps worker tempo.observability.svc:4317; then bad "pii: worker reached Tempo directly (bypasses redaction)"; else ok "pii: worker cannot write to Tempo directly"; fi
+if tcp observability outsider tempo.observability.svc:4317; then bad "pii: other observability pod reached Tempo ingest"; else ok "pii: other observability pods cannot write to Tempo"; fi
+if tcp observability outsider tempo.observability.svc:3200; then bad "pii: other observability pod queried Tempo"; else ok "pii: other observability pods cannot query Tempo"; fi
 
 echo "--- audit"
 if docker exec aiops-control-plane grep -q '"user":{"username":"system:serviceaccount:apps:triage-reader"' /var/log/kubernetes/audit/audit.log 2>/dev/null; then

@@ -49,7 +49,7 @@ flowchart TB
         PG[("CloudNativePG temporal-pg<br/>Temporal DB + rag pgvector")]
       end
       subgraph NS_O["ns observability"]
-        OBS["OTel Collector, Prometheus,<br/>Grafana, Loki, Alloy, Phoenix"]
+        OBS["OTel Collector, Prometheus,<br/>Grafana, Loki, Alloy, Tempo, Phoenix"]
       end
       subgraph NS_SYS["platform services"]
         ARGO["Argo CD"]
@@ -223,6 +223,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   subgraph SRC["來源 · Sources"]
+    API["rag-api<br/>OTel SDK, W3C traceparent"]
     RAG["rag-worker<br/>OTel SDK + Temporal metrics :9090"]
     LLM["LiteLLM"]
     TS["Temporal Server :9090"]
@@ -230,18 +231,21 @@ flowchart LR
     PODS["Pod logs + audit log"]
     FAL["Falco events"]
   end
-  OTEL["OTel Collector<br/>keeps gen_ai.* labels only"]
+  OTEL["OTel Collector<br/>PII masking, gen_ai.* labels only"]
   ALLOY["Alloy"]
   PROM[("Prometheus")]
   LOKI[("Loki")]
   PHX[("Phoenix<br/>OpenInference spans,<br/>datasets, experiments")]
+  TEMPO[("Tempo<br/>distributed traces, TraceQL")]
   GRAF["Grafana<br/>RAG, Temporal, LiteLLM dashboards"]
   AM["Alertmanager"]
 
+  API -->|OTLP traces| OTEL
   RAG -->|OTLP traces + metrics| OTEL
   LLM -->|OTLP| OTEL
   OTEL -->|metrics| PROM
   OTEL -->|LLM traces| PHX
+  OTEL -->|all traces| TEMPO
   TS -->|ServiceMonitor scrape| PROM
   RAG -->|scrape| PROM
   K8S --> PROM
@@ -249,6 +253,7 @@ flowchart LR
   FAL --> ALLOY
   PROM --> GRAF
   LOKI --> GRAF
+  TEMPO --> GRAF
   PROM --> AM
   AM -.->|webhook, planned| TRI["triage-agent workflow"]
 ```
@@ -256,14 +261,18 @@ flowchart LR
 **中文**
 
 - **指標：** 用 Prometheus 收，GenAI 指標只留 `gen_ai.*` 標籤，避免高基數。
-- **LLM trace：** 送到 Phoenix，評估實驗也在 Phoenix 跑。
+- **分散式 trace：** 一個請求從 rag-api 經 Temporal（`TracingInterceptor` 把 context 放進 workflow header）到 rag-worker 的每個 activity，再到 LiteLLM（httpx 自動帶 `traceparent`），全部是同一個 trace，存在 Tempo，在 Grafana 用 TraceQL 查。
+- **Trace 和 log 互相跳轉：** Python log 每行帶 `trace_id=`；Grafana 從 Loki 的 log 行可以點到 Tempo 的 trace，從 span 也可以查回那段時間的 log。
+- **LLM trace：** 同一批 span 也送到 Phoenix，看 prompt、回應和 token；評估實驗也在 Phoenix 跑。
 - **日誌：** Pod 日誌、audit log、Falco 事件由 Alloy 送到 Loki。
 - **告警分流（規劃中）：** Alertmanager 的 webhook 之後會啟動告警分流 workflow。
 
 **English**
 
 - **Metrics:** Prometheus collects them. GenAI metrics keep only `gen_ai.*` labels to avoid high cardinality.
-- **LLM traces:** they go to Phoenix, where the evaluation experiments also run.
+- **Distributed traces:** one request is one trace from rag-api through Temporal (`TracingInterceptor` carries the context in workflow headers) to every rag-worker activity and on to LiteLLM (httpx adds `traceparent`). Tempo stores it; Grafana queries it with TraceQL.
+- **Traces and logs link both ways:** every Python log line carries `trace_id=`; Grafana jumps from a Loki line to its trace in Tempo and from a span back to the logs around it.
+- **LLM traces:** the same spans also go to Phoenix for prompts, responses and tokens; the evaluation experiments run there too.
 - **Logs:** Alloy ships Pod logs, the audit log and Falco events to Loki.
 - **Alert triage (planned):** an Alertmanager webhook will start the alert-triage workflow.
 

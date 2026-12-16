@@ -1,0 +1,378 @@
+# PROJECT_OVERVIEW · ai-workflow-platform
+
+> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.19`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.19`). Paths are relative to the repo root.
+
+---
+
+## 1. 專案定位與解決的核心問題 · Positioning and core problems
+
+| # | 中文 | English |
+|---|---|---|
+| 1 | **LLM 呼叫不可靠**：本地 8B 模型慢（單次 20–30 s）且會失敗。用 Temporal workflow 把「改寫 → 檢索 → 生成」拆成可重試、可逾時、可查狀態的 activity；worker 重啟不丟工作。 | **LLM calls are unreliable**: a local 8B model is slow (20–30 s per call) and fails. Temporal workflows split rewrite → retrieve → generate into retryable, time-bounded, queryable activities; a worker restart loses no work. |
+| 2 | **內部文件查不到、答案會亂編**：pgvector RAG 只回答有出處的內容；最佳分數低於 `min_score`（0.55）就**不呼叫 LLM** 直接拒答。 | **Internal docs are hard to search and answers get invented**: pgvector RAG only answers with citations; below `min_score` (0.55) the LLM is **not called** and the request is refused. |
+| 3 | **值班 MTTR 長**：告警觸發後，triage agent 用唯讀權限蒐證、查 runbook、由 LLM 從固定清單選一個動作；deterministic policy 把關，人核准後才由另一個 ServiceAccount 執行，並在 5 分鐘後驗證。 | **Long on-call MTTR**: on an alert, the triage agent gathers evidence read-only, searches runbooks, and the LLM picks one action from a fixed list; deterministic policy gates it, a human approves, a separate ServiceAccount executes, and the result is verified 5 minutes later. |
+| 4 | **AI 平台的資安與治理**：mTLS、payload AES-GCM 加密、每個 workload 一把有預算與 RPM 上限的 LiteLLM key、NetworkPolicy/FQDN egress、PSA、VAP、Kyverno、Falco、Sealed Secrets、OTel PII 遮罩。 | **Security and governance for an AI platform**: mTLS, AES-GCM payload encryption, one LiteLLM key per workload with budget and RPM caps, NetworkPolicy/FQDN egress, PSA, VAP, Kyverno, Falco, Sealed Secrets, PII masking in OTel. |
+| 5 | **可觀測與可重現**：全部 GitOps（Argo CD app-of-apps）；traces → span metrics → SLO burn-rate 告警；一台筆電（kind）即可從零重建。 | **Observable and reproducible**: everything is GitOps (Argo CD app-of-apps); traces → span metrics → SLO burn-rate alerts; the whole platform rebuilds from scratch on one laptop (kind). |
+
+---
+
+## 2. 系統功能與技術棧矩陣 · Modules and tech stack
+
+### 2.1 應用程式模組 · Application modules（`workers/`，一個 image，多個 entrypoint · one image, several entrypoints）
+
+| 模組 · Module | 檔案 · Files | Entrypoint | 職責 · Responsibility | 框架 / 中間件 · Frameworks / middleware |
+|---|---|---|---|---|
+| RAG worker | `workers/rag/worker.py`, `workflows.py`, `activities.py` | `python -m rag.worker`（Dockerfile `ENTRYPOINT`） | Task queue `rag`：`IngestDocumentWorkflow`、`AskWorkflow`、`PruneDocumentsWorkflow`、`BackfillLexicalWorkflow` · task queue `rag` with the four workflows | temporalio 1.38、openai SDK 3.66 → LiteLLM、psycopg 3 pool（max 4）、pgvector（HNSW cosine）+ GIN lexical index |
+| 文件切塊與篩選 · Chunking and selection | `workers/rag/chunking.py`, `selection.py`, `lexical.py`, `rerank.py`, `rewrite.py` | — | 依標題切塊（`MAX_CHARS=1200`）；只收 git 追蹤的 `*.md`、≤ 400 KB、`.ragignore`、憑證格式掃描；BM25/RRF、查詢改寫 · heading-aware chunks; git-tracked `*.md` only, ≤ 400 KB, `.ragignore`, credential scan; BM25/RRF, query rewrite | 純 Python · plain Python |
+| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask`（Bearer `RAG_API_TOKEN`）→ 啟動 `AskWorkflow` · starts `AskWorkflow` | `http.server.ThreadingHTTPServer`、OTel server span |
+| RAG CLI | `workers/rag/cli.py` | `python -m rag.cli ingest\|ask\|backfill-lexical` | 從筆電經 Gateway（mTLS passthrough）連 Temporal · connects to Temporal through the Gateway | argparse、temporalio client |
+| Codec server | `workers/rag/codec_server.py`, `codec.py` | `python -m rag.codec_server`（:8081） | Temporal UI 解密 payload；CORS 只允許 `CODEC_ALLOWED_ORIGIN` · decrypts payloads for the Temporal UI | `cryptography` AES-GCM |
+| Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
+| Triage API / 核准頁 · approval UI | `workers/triage/api.py`, `report.py` | `python -m triage.api`（:8080 webhook、:8090 UI） | Alertmanager webhook（Bearer `TRIAGE_WEBHOOK_TOKEN`）、核准頁（`TRIAGE_APPROVER_KEY`）、Markdown 事後報告 · webhook, approval page, postmortem draft | `ThreadingHTTPServer`、嚴格 CSP、無 JS · strict CSP, no JS |
+| Demo 應用 · Demo app | `workers/demo/shop_api.py` | `python -m demo.shop_api`（:8080、metrics :9090） | 故障注入目標：`stuck`、`errors`、`crash`、`oom` · fault-injection target | `http.server` |
+| RAG 評估 · RAG eval | `workers/eval/run_eval.py`, `questions.yaml` | `uv run --group eval python -m eval.run_eval` | 43 題，code evaluators，結果記到 Phoenix · 43 questions, code evaluators, logged to Phoenix | arize-phoenix-client |
+
+### 2.2 平台元件 · Platform components（`deploy/platform/*`，Argo CD 依 sync-wave 部署 · deployed by sync wave）
+
+| Wave | 元件 · Component | 版本 · Version | 用途 · Purpose |
+|---|---|---|---|
+| -3/-2 | Gateway API CRDs、Cilium | cilium 1.20.5 | CNI、WireGuard 加密、Gateway API（`*.aiops.localhost`）、Hubble、FQDN egress |
+| -1/0 | security-baseline、admission-policies、Kyverno 3.10.0、Sealed Secrets 2.22.0、cert-manager v1.21.3、metrics-server | — | NetworkPolicy、PSA namespaces、VAP/MAP、映像驗簽（Audit）、加密 Secret、Temporal CA |
+| 1 | CNPG operator 0.29.2、Falco 9.2.2、kube-prometheus-stack 94.6.0、temporal-pki、gateway | — | Postgres operator、runtime 偵測（modern_ebpf）、Prometheus/Grafana/Alertmanager、mTLS 憑證、HTTPRoutes |
+| 2 | database（CNPG `temporal-pg`，1 instance）、Loki 7.7.0、OTel Collector 0.184.3、Phoenix 14.0.3、Tempo 1.24.4 | — | Postgres（temporal、rag、litellm、dify DB）、logs、OTLP 管線（PII 遮罩、spanmetrics、servicegraph）、LLM traces、分散式 traces |
+| 3 | Temporal 1.9.0（chart）、Alloy 1.16.0、dashboards、slo | — | Workflow 引擎、log 收集、Grafana dashboards、SLO PrometheusRule |
+| 4 | LiteLLM 1.110.4、rag-worker、shop-api、triage-agent | — | LLM gateway（virtual keys、預算、成本）、應用 workloads |
+| 5 | Dify 1.20（chart 0.41.0） | — | 低程式碼前端；HTTP 節點經 squid SSRF proxy 呼叫 `rag-api`；Redis（standalone）+ 外部 pgvector |
+| 外部 · external | Ollama on Mac mini（qwen3:8b、bge-m3） | — | 推論；經 SSH tunnel + ExternalName Service 接入 · inference via SSH tunnel + ExternalName |
+
+### 2.3 建置與 CI · Build and CI
+
+| 項目 · Item | 檔案 · File | 內容 · What it does |
+|---|---|---|
+| Image | `workers/Dockerfile` | Multi-stage；base 以 digest 釘住；`uv sync --frozen --no-dev`；UID 10001、唯讀 root fs · digest-pinned base, non-root |
+| 本地建置 · Local build | `scripts/build-workers.sh <tag>` | pytest → `docker build` → `kind load`（無 registry · no registry） |
+| CI | `.github/workflows/ci.yml` | `test`（pytest + promtool）、`secrets`（SealedSecret-only 檢查 + gitleaks）、`image`（build、Trivy CRITICAL gate、Syft SBOM；`publish=true` 時推 GHCR + cosign keyless 簽章與 attestation） |
+| 依賴更新 · Dependency updates | `.github/dependabot.yml` | actions、uv、docker |
+
+---
+
+## 3. High-Level 系統架構圖 · High-level architecture
+
+```mermaid
+flowchart TB
+  subgraph Mac["筆電 · Laptop (macOS)"]
+    user["使用者 / Browser / rag.cli"]
+    edge["aiops-edge (socat)<br/>127.0.0.1:443"]
+    tunnel["SSH tunnel<br/>127.0.0.1:11434"]
+  end
+  subgraph Mini["Mac mini (inference node)"]
+    ollama[("Ollama<br/>qwen3:8b · bge-m3")]
+  end
+
+  subgraph K8s["kind cluster: aiops (Cilium, WireGuard)"]
+    gw["Cilium Gateway<br/>*.aiops.localhost (TLS)<br/>temporal-api.localhost (passthrough)"]
+
+    subgraph difyNS["ns dify"]
+      dify["Dify api/worker"]
+      redis[("Redis")]
+      squid["SSRF proxy (squid)"]
+    end
+
+    subgraph apps["ns apps"]
+      ragapi["rag-api :8082"]
+      ragw["rag-worker<br/>queue: rag"]
+      codec["temporal-codec :8081"]
+      tapi["triage-api<br/>:8080 webhook · :8090 UI"]
+      tread["triage-worker-read<br/>queue: triage-read"]
+      tact["triage-worker-act<br/>queue: triage-act"]
+      shop["shop-api (demo)"]
+    end
+
+    subgraph temporalNS["ns temporal"]
+      tfe["Temporal frontend<br/>(mTLS)"]
+      tui["Temporal UI"]
+    end
+
+    subgraph aiplat["ns ai-platform"]
+      litellm["LiteLLM proxy<br/>virtual keys · budgets"]
+      ollsvc["ollama (ExternalName)"]
+    end
+
+    subgraph db["ns database"]
+      pg[("CNPG temporal-pg<br/>temporal · rag(pgvector) · litellm · dify")]
+    end
+
+    subgraph obs["ns observability"]
+      otel["OTel Collector<br/>PII redact · spanmetrics · servicegraph"]
+      tempo[("Tempo")]
+      phoenix[("Phoenix")]
+      loki[("Loki")]
+      prom[("Prometheus")]
+      am["Alertmanager"]
+      graf["Grafana"]
+      alloy["Alloy"]
+    end
+    k8sapi["Kubernetes API"]
+  end
+
+  user --> edge --> gw
+  gw --> dify & tui & codec & tapi & graf & litellm
+  gw -- "mTLS passthrough" --> tfe
+  dify --> redis
+  dify -- "HTTP node" --> squid --> ragapi
+  dify -- "pgvector / metadata" --> pg
+  ragapi -- "StartWorkflow" --> tfe
+  ragw -- "poll tasks" --> tfe
+  ragw -- "embed / chat" --> litellm
+  ragw -- "vector + BM25" --> pg
+  tfe --> pg
+  litellm --> pg
+  litellm --> ollsvc --> tunnel --> ollama
+  tui -. "decode payload" .-> codec
+
+  shop -- "metrics" --> prom
+  prom -- "rules: SLO, triage alerts" --> am
+  am -- "webhook (Bearer)" --> tapi
+  tapi -- "start TriageWorkflow / signal" --> tfe
+  tfe <--> tread
+  tfe <--> tact
+  tread -- "read-only" --> k8sapi
+  tread --> prom
+  tread --> litellm
+  tread -- "retrieve(path_prefix=runbooks/)" --> tfe
+  tact -- "patch restartedAt / delete pod" --> k8sapi
+
+  ragw & ragapi & tread & tapi & litellm -- "OTLP" --> otel
+  otel --> tempo & phoenix & loki
+  otel -- "span metrics + exemplars" --> prom
+  alloy -- "pod logs, audit, Falco" --> loki
+  graf --> prom & loki & tempo
+```
+
+### 關鍵資料流 · Key data paths
+
+| 路徑 · Path | 中文 | English |
+|---|---|---|
+| **A. 問答 · Ask** | Dify HTTP 節點 → squid（allow-list 只放 `rag-api`）→ `rag-api` 驗 Bearer → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Dify HTTP node → squid (allow-list only `rag-api`) → `rag-api` checks the bearer → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
+| **B. 匯入 · Ingest** | `rag.cli ingest <dir> --prefix X`：篩選 git 追蹤的 Markdown → 每份文件一個 `IngestDocumentWorkflow`（workflow id 由路徑雜湊，同檔併發自動去重）→ 切塊、embedding（批次 16）、寫入 `documents`/`chunks` → `PruneDocumentsWorkflow` 移除已不在選集中的文件。 | `rag.cli ingest <dir> --prefix X`: select git-tracked Markdown → one `IngestDocumentWorkflow` per file (id hashed from the path, so concurrent ingests dedupe) → chunk, embed (batches of 16), write `documents`/`chunks` → `PruneDocumentsWorkflow` removes files that left the selection. |
+| **C. 告警分流 · Triage** | Prometheus 規則（`aiops_triage="true"`）→ Alertmanager webhook → `triage-api` 以 `triage-<fingerprint>-<startsAt>` 啟動 workflow（REJECT_DUPLICATE）→ read worker：`gather_context`（≤ 12k 字、遮罩）→ 跨 queue 呼叫 rag 的 `retrieve` 查 runbook → `diagnose`（JSON、只能選 enum 動作）→ `enforce_diagnosis` + `check_policy`（只限 `apps`、保護清單、設定類需 PR、1 小時冷卻）→ 等待核准 signal（逾時 4h）→ act worker `remediate` → 5 分鐘後 `verify` → 報告。 | Prometheus rule (`aiops_triage="true"`) → Alertmanager webhook → `triage-api` starts the workflow as `triage-<fingerprint>-<startsAt>` (REJECT_DUPLICATE) → read worker: `gather_context` (≤ 12k chars, redacted) → cross-queue `retrieve` on `rag` for runbooks → `diagnose` (JSON, enum action only) → `enforce_diagnosis` + `check_policy` (`apps` only, protected list, config actions need a PR, 1 h cooldown) → approval signal (4 h timeout) → act worker `remediate` → `verify` after 5 min → report. |
+| **D. 可觀測 · Telemetry** | 各服務送 OTLP → Collector（PII 遮罩）→（Collector 端 tail sampling）Tempo / Phoenix（GenAI spans）/ Loki；spanmetrics 產生 RED 指標與 exemplar → Prometheus → SLO recording rules → burn-rate 告警。 | Services send OTLP → Collector (PII redaction) → (tail sampling in the Collector) Tempo / Phoenix (GenAI spans) / Loki; spanmetrics produce RED metrics with exemplars → Prometheus → SLO recording rules → burn-rate alerts. |
+
+---
+
+## 4. 適用場景與邊界條件 · Fit and limits
+
+### 最佳適用場景 · Best fit
+
+| 中文 | English |
+|---|---|
+| 內部知識庫問答（Markdown 筆記、runbook、ADR），要求有出處、寧可拒答也不臆測。 | Internal knowledge-base Q&A (Markdown notes, runbooks, ADRs) where citations are required and refusing beats guessing. |
+| 長時間、會失敗、需要人介入的 AI 流程（核准、逾時、重試、稽核紀錄）。 | Long-running, failure-prone AI flows that need a human step (approval, timeouts, retries, audit trail). |
+| 資料不能出內網的環境：推論在自有機器，LLM 流量全經 LiteLLM 計量與限額。 | Environments where data must stay on-prem: inference on owned hardware, all LLM traffic metered and capped by LiteLLM. |
+| 作為企業 AI 平台 / SRE 自動化的參考架構與 PoC。 | A reference architecture and PoC for an enterprise AI platform or SRE automation. |
+
+### 限制 · Limits
+
+| 面向 · Area | 中文 | English |
+|---|---|---|
+| 併發 · Concurrency | 推論只有一台 Mac mini（Ollama 序列處理）；`rag-worker` `max_concurrent_activities=4`、triage read 2、act 1；單次問答 20–40 s。`rag-api`/`triage-api` 用 `ThreadingHTTPServer`、同步等待結果（逾時 300 s）。所有 Deployment `replicas: 1`。 | One inference node (Ollama serialises requests); `rag-worker` `max_concurrent_activities=4`, triage read 2, act 1; one answer takes 20–40 s. `rag-api`/`triage-api` use `ThreadingHTTPServer` and block until the result (300 s timeout). Every Deployment has `replicas: 1`. |
+| 資料量 · Data volume | 單一 CNPG instance（無 replica），曾在 etcd fsync 卡頓時失去 lease 導致 Temporal 中斷約 5 分鐘。實測語料約 600 份文件 / 15.2k chunks，首次匯入約 31 分鐘。Prometheus 保留 2d/4 GB，Loki、Tempo 72h。 | Single CNPG instance (no replica); it lost its lease during an etcd fsync stall and Temporal was down ~5 min. Tested corpus ~600 docs / 15.2k chunks, first ingest ~31 min. Prometheus keeps 2 d / 4 GB, Loki and Tempo 72 h. |
+| 模型 · Model | qwen3-8b 遇到模糊 log 會偏向升級或誤判（triage 決策需要 runbook 的 Decide 表輔助）；embedding 維度固定 1024（換模型需重建索引）。 | qwen3-8b escalates or misreads ambiguous logs (triage relies on runbook Decide tables); embedding dimension is fixed at 1024 (a model change means reindexing). |
+| 安全 · Security | 核准只靠一把共用的 `TRIAGE_APPROVER_KEY`，「核准人」是自填文字，沒有 SSO/個人身分。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。Prompt 中的 evidence 未做標籤跳脫。本機 CA 未進 keychain，Chrome 會擋 codec server。 | Approval uses one shared `TRIAGE_APPROVER_KEY`; the approver name is free text, with no SSO or personal identity. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). Evidence inside the prompt is not tag-escaped. The local CA is not in the keychain, so Chrome blocks the codec server. |
+| 環境 · Environment | 單機 kind、無 LoadBalancer（`scripts/edge.sh` 只綁 127.0.0.1）；Docker VM 約 15.6 GiB，記憶體預算見 `docs/capacity.md`。 | Single-host kind, no LoadBalancer (`scripts/edge.sh` binds 127.0.0.1 only); Docker VM ~15.6 GiB, memory budget in `docs/capacity.md`. |
+
+---
+
+## 5. 部署與使用指南 · Deployment and usage
+
+### 5.1 環境變數 · Environment variables（皆由 Deployment env 或 SealedSecret 注入 · injected by Deployment env or SealedSecrets）
+
+| Key | 使用者 · Used by | 用途 · Purpose | 預設 / 來源 · Default / source |
+|---|---|---|---|
+| `TEMPORAL_ADDRESS` | 所有 worker、API、CLI | Temporal frontend 位址 · frontend address | 叢集內 `temporal-frontend.temporal.svc:7233`；CLI 預設 `temporal-api.localhost:443` |
+| `TEMPORAL_NAMESPACE` | worker、API | Temporal namespace（CLI 寫死 `default` · hardcoded in CLI） | `default` |
+| `TEMPORAL_TLS_SERVER_CA_CERT_PATH` / `_CLIENT_CERT_PATH` / `_CLIENT_KEY_PATH` | 所有 Temporal client | mTLS 檔案路徑（cert-manager Secret 掛在 `/etc/temporal-tls/`）· mTLS file paths | 本機 fallback `~/.config/aiops-ca/temporal/` |
+| `TEMPORAL_TLS_SERVER_NAME` | 所有 Temporal client | TLS SNI / 驗證名稱 · server name | `temporal-frontend.temporal.svc` |
+| `TEMPORAL_PAYLOAD_KEYS` | worker、API、codec server、CLI | AES-GCM payload 金鑰（`temporal-payload-keys` SealedSecret）；未設則明文 · payload keys; plaintext if unset | 本機 fallback 檔案由 `scripts/temporal-client-cert.sh` 寫入 |
+| `LITELLM_BASE_URL` | rag-worker、triage read | LiteLLM 位址 · proxy URL | `http://litellm.ai-platform.svc:4000` |
+| `LITELLM_API_KEY` | rag-worker（必填）、triage read（未設則不呼叫 LLM） | 各 workload 的 virtual key（`scripts/litellm-key.sh`）· per-workload virtual key | SealedSecret `rag-worker-litellm` / `triage-litellm` |
+| `PGHOST` / `PGDATABASE` / `PGSSLMODE` / `PGUSER` / `PGPASSWORD` | rag-worker | libpq 連線（pgvector DB `rag`）· libpq connection | `temporal-pg-rw.database.svc` / `rag` / `require`；帳密來自 `rag-db-credentials` |
+| `RAG_API_TOKEN` | rag-api | Bearer token，≥ 24 字元否則啟動失敗 · must be ≥ 24 chars | SealedSecret `rag-api-token` |
+| `TRIAGE_WEBHOOK_TOKEN` / `TRIAGE_APPROVER_KEY` | triage-api | Alertmanager webhook 驗證 / 核准金鑰（皆 ≥ 24 字元）· webhook auth / approval key | SealedSecret `triage-api-token` |
+| `TRIAGE_ROLE` | triage worker | `read` 或 `act`（決定 queue 與 activity）· selects queue and activities | `read` |
+| `PROMETHEUS_URL` | triage read | 蒐證與驗證的 PromQL 端點 · PromQL endpoint | `http://kube-prometheus-stack-prometheus.observability.svc:9090` |
+| `KUBE_SA_DIR` | triage worker | projected SA token 與 CA 目錄 · token and CA dir | `/var/run/secrets/kube-api` |
+| `CODEC_ALLOWED_ORIGIN` | codec server | CORS 允許的 Temporal UI origin | `https://temporal.aiops.localhost` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_SERVICE_NAME` | 所有服務 · all services | OTLP/HTTP 目的地與服務名 · OTLP target and service name | `http://otel-collector.observability.svc:4318` |
+| `PORT` | rag-api、codec server、shop-api | 監聽埠 · listen port | 8082 / 8081 / 8080 |
+| `SHOP_STATE_DIR` / `SHOP_ERROR_RATE` | shop-api | 故障狀態目錄 / 預設錯誤率 · fault state dir / base error rate | `/state` / `0` |
+
+### 5.2 本地啟動 · Bring-up（順序即依賴 · order matters）
+
+```bash
+./scripts/check-prereqs.sh
+```
+
+```bash
+./scripts/bootstrap.sh
+```
+
+```bash
+./scripts/set-repo-url.sh https://github.com/<you>/ai-workflow-platform.git
+```
+
+```bash
+./scripts/seal-secrets.sh
+```
+
+```bash
+./scripts/gateway-cert.sh
+```
+
+```bash
+./scripts/edge.sh
+```
+
+```bash
+./scripts/temporal-client-cert.sh
+```
+
+```bash
+./scripts/build-workers.sh 0.1.19
+```
+
+| 步驟 · Step | 中文 | English |
+|---|---|---|
+| bootstrap | 建立 kind `aiops`、啟用 audit、裝 Cilium 與 Argo CD、套用 AppProjects；repo URL 設定後註冊 root app-of-apps，其餘全由 Argo CD 依 sync-wave 部署。 | Creates kind `aiops`, enables audit, installs Cilium and Argo CD, applies AppProjects; once the repo URL is set it registers the root app-of-apps and Argo CD deploys the rest by sync wave. |
+| seal-secrets / litellm-key | 產生隨機憑證並只提交 SealedSecret；LiteLLM 起來後用 `scripts/litellm-key.sh <alias> <ns> <models> <budget> <rpm>` 發各 workload 的 key。 | Generates random credentials and commits only SealedSecrets; after LiteLLM is up, `scripts/litellm-key.sh <alias> <ns> <models> <budget> <rpm>` mints per-workload keys. |
+| edge / gateway-cert | 本機 CA 簽 `*.aiops.localhost`，socat 容器把 127.0.0.1:443 轉到 Gateway。 | A local CA signs `*.aiops.localhost`; a socat container forwards 127.0.0.1:443 to the Gateway. |
+| Ollama | 推論節點上跑 Ollama；`scripts/ollama-tunnel.sh` 以 LaunchAgent 維持 SSH tunnel。 | Ollama runs on the inference node; `scripts/ollama-tunnel.sh` keeps the SSH tunnel up as a LaunchAgent. |
+| build-workers | 先跑 pytest，再 build 並 `kind load`；之後把 `deploy/apps/**` 的 image tag 改成新版並 push，Argo CD 同步。 | Runs pytest, builds and `kind load`s the image; then bump the tag in `deploy/apps/**` and push for Argo CD to sync. |
+
+### 5.3 測試 · Tests
+
+```bash
+cd workers && uv run --frozen pytest -q
+```
+
+```bash
+uv run --no-project --with pyyaml==6.0.2 bash scripts/test-slo.sh
+```
+
+```bash
+./scripts/verify-security.sh
+```
+
+```bash
+cd workers && uv run --group eval python -m eval.run_eval --dry-run 3
+```
+
+| 指令 · Command | 中文 | English |
+|---|---|---|
+| pytest | 單元與 workflow 測試（Temporal time-skipping test server）。 | Unit and workflow tests (Temporal time-skipping test server). |
+| test-slo.sh | promtool 跑 SLO 規則單元測試（本機無 promtool 時用 `prom/prometheus` 容器）。 | promtool unit tests for the SLO rules (falls back to the `prom/prometheus` container). |
+| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-16：74 過 0 失敗）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-16: 74 passed, 0 failed). |
+| run_eval | RAG 評估集，結果記到 Phoenix experiment。 | RAG eval set, logged as a Phoenix experiment. |
+
+### 5.4 API / CLI 範例 · Examples
+
+```bash
+source scripts/temporal-env.sh
+```
+
+```bash
+cd workers && uv run --frozen python -m rag.cli ingest ../docs/runbooks --prefix runbooks
+```
+
+```bash
+cd workers && uv run --frozen python -m rag.cli ask "Deployment 可用副本不足時要先看什麼？" --top-k 6 --min-score 0.55
+```
+
+叢集內 HTTP（Dify HTTP 節點的呼叫方式；`rag-api` 未經 Gateway 對外）· In-cluster HTTP (how Dify's HTTP node calls it; `rag-api` is not exposed through the Gateway):
+
+```bash
+curl -s -X POST http://rag-api.apps.svc:8082/v1/ask \
+  -H "Authorization: Bearer $RAG_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"question": "CKA 考試中 etcd 備份怎麼做？", "top_k": 6, "hybrid": false, "rewrite": true}'
+```
+
+| 欄位 · Field | 規則 · Rule |
+|---|---|
+| `question` | 必填，≤ 2000 字元 · required, ≤ 2000 chars |
+| `top_k` | 1–12，預設 6 · default 6 |
+| `hybrid` | 向量 + BM25（RRF）· vector + BM25 (RRF), default `false` |
+| `rewrite` | 查詢改寫，預設 `true` · query rewrite, default `true` |
+
+告警分流 demo · Triage demo:
+
+```bash
+./scripts/chaos.sh stuck
+```
+
+```bash
+./scripts/copy-secret.sh apps triage-api-token TRIAGE_APPROVER_KEY
+```
+
+| 中文 | English |
+|---|---|
+| 約 3 分鐘後 `https://triage.aiops.localhost/` 出現 run；貼上核准金鑰按 Approve；5 分鐘後報告顯示 `remediated`。`./scripts/chaos.sh reset` 復原，`protected` 示範 policy 拒絕。 | After ~3 min a run appears at `https://triage.aiops.localhost/`; paste the approver key and approve; 5 minutes later the report shows `remediated`. `./scripts/chaos.sh reset` restores; `protected` demonstrates a policy denial. |
+
+UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoenix`、`temporal`、`temporal-codec`、`hubble`、`litellm`、`triage`、`dify` `.aiops.localhost`；Temporal gRPC：`temporal-api.localhost:443`。
+
+---
+
+## 6. 架構演進與優化 Roadmap · Evolution roadmap
+
+### P0：立即修復 / 技術債 · Fix now / tech debt
+
+| 項目 · Item | 位置 · Where | 中文 | English |
+|---|---|---|---|
+| 核准缺乏個人身分 · Approval has no identity | `workers/triage/api.py` | 共用金鑰 + 自填姓名，無法稽核是誰核准。改用 OIDC（oauth2-proxy / Gateway ext-auth）取得身分，並加 CSRF token。 | A shared key plus a free-text name cannot prove who approved. Put OIDC in front (oauth2-proxy / Gateway ext-auth) and add a CSRF token. |
+| Prompt 標籤可被偽造 · Prompt tags can be forged | `workers/triage/diagnose.py` `build_messages` | Log 原文直接塞進 `<untrusted>`，攻擊者可寫入 `</untrusted>` 結束標籤。對 evidence 內容做 `<`/`>` 跳脫（policy 仍是第二道防線）。 | Raw log text goes inside `<untrusted>`, so an attacker can write a closing tag. Escape `<`/`>` in evidence (policy remains the second layer). |
+| 模型名稱寫死 · Hardcoded model names | `workers/rag/activities.py`（`CHAT_MODEL`、`EMBED_MODEL`、`EMBED_DIM`）、`workers/triage/activities.py` | 改由環境變數或 LiteLLM alias 設定；`EMBED_DIM` 變更需要搭配重建索引的 migration。 | Read from env or a LiteLLM alias; changing `EMBED_DIM` needs a reindex migration. |
+| CLI 忽略 namespace · CLI ignores namespace | `workers/rag/cli.py` `connect()` | `namespace="default"` 寫死，與 worker 讀 `TEMPORAL_NAMESPACE` 不一致。 | `namespace="default"` is hardcoded, unlike the workers, which read `TEMPORAL_NAMESPACE`. |
+| 啟動檢查不一致 · Inconsistent start-up checks | `workers/rag/worker.py` | `os.environ["LITELLM_API_KEY"]` 缺少時直接 KeyError；改成明確的 `SystemExit` 訊息（同 rag-api / triage-api 的做法）。 | A missing `LITELLM_API_KEY` raises a bare KeyError; exit with a clear message like rag-api and triage-api do. |
+| 映像驗簽未強制 · Image verification not enforced | `deploy/platform/security-baseline/image-verification.yaml` | 跑一次 `publish=true` 把簽章映像推到 GHCR，叢集改拉 GHCR，Kyverno 改 Enforce。 | Run `publish=true` once, pull signed images from GHCR, then switch Kyverno to Enforce. |
+| 成本數字是佔位值 · Placeholder prices | `deploy/platform/litellm/values.yaml` | $0.2 / $0.8 per 1M tokens 為假設；換成實際比較基準（例如 Bedrock 牌價）。 | $0.2 / $0.8 per 1M tokens are placeholders; replace with a real benchmark (e.g. Bedrock list prices). |
+
+### P1：效能與可觀測性 · Performance and observability
+
+| 項目 · Item | 中文 | English |
+|---|---|---|
+| Triage 評估集 · Triage eval set | 建立情境集量化診斷準確率、被 policy 擋下的比率與 prompt injection 抵抗度（進行中）。 | Measure diagnosis accuracy, policy blocks and prompt-injection resistance with a scenario set (in progress). |
+| Triage 營運指標 · Triage metrics | MTTR、各 outcome 比例、等待核准時間；Grafana annotation 標出每次修復；報告寫入資料庫（目前只存在 Temporal，保留 30 天）。 | MTTR, outcome ratios, time waiting for approval; Grafana annotations per remediation; persist reports in a database (today only in Temporal, 30-day retention). |
+| SLO 實測 · Exercise the SLOs | 用 k6 打 `rag-api` 讓 burn-rate 告警真的觸發一次，並串到 triage。 | Drive `rag-api` with k6 until a burn-rate alert fires, and route it to triage. |
+| API 非同步化 · Async API | `rag-api` 同步等 workflow（最長 300 s）；改成 202 + workflow id 輪詢，或 streaming。 | `rag-api` blocks on the workflow (up to 300 s); return 202 + workflow id for polling, or stream. |
+| 檢索快取 · Retrieval cache | 對熱門問題快取 embedding 與檢索結果（Redis 或 LiteLLM cache），減少對單一推論節點的壓力。 | Cache embeddings and retrieval results for frequent questions (Redis or LiteLLM cache) to relieve the single inference node. |
+| 指標保留 · Metric retention | Prometheus 2 天不足以算 30 天 SLO；加 Thanos/Mimir 或 remote-write。 | Two days of Prometheus is too short for a 30-day SLO; add Thanos/Mimir or remote-write. |
+
+### P2：架構擴展 · Architecture expansion
+
+| 項目 · Item | 中文 | English |
+|---|---|---|
+| 高可用 · HA | CNPG 3 instances + 同步 replica、Temporal 各服務多副本、worker HPA（依 schedule-to-start latency）、PDB；多節點或雲端（EKS）部署。 | CNPG with 3 instances and a sync replica, multiple replicas per Temporal service, worker HPA on schedule-to-start latency, PDBs; multi-node or cloud (EKS) deployment. |
+| 推論擴展 · Inference scale-out | LiteLLM 後面掛多個 Ollama/vLLM 節點或雲端模型（Bedrock）做 fallback 與負載分散。 | Put several Ollama/vLLM nodes or cloud models (Bedrock) behind LiteLLM for fallback and load spreading. |
+| GitOps 修復（M4）· GitOps remediation (M4) | 設定類動作（rollback、調記憶體）由 agent 開 PR，核准即合併，Argo CD 同步後再驗證；用 GitHub App 取代 PAT。 | Config actions (rollback, memory) become PRs opened by the agent; approval is the merge; verify after Argo CD syncs; use a GitHub App instead of a PAT. |
+| 供應鏈 · Supply chain | 映像進 registry 並由 CI 自動部署（Argo CD Image Updater），SLSA provenance、admission Enforce。 | Registry-based images deployed automatically (Argo CD Image Updater), SLSA provenance, admission in Enforce. |
+| 多租戶 · Multi-tenancy | 文件 ACL（依部門過濾 chunks）、每個租戶獨立 LiteLLM team 與預算、Temporal namespace 隔離。 | Document ACLs (filter chunks by team), one LiteLLM team and budget per tenant, Temporal namespace isolation. |
+
+---
+
+## 7. 其他常見的企業級解決方案架構和工具 · Common enterprise alternatives
+
+| 領域 · Area | 本專案 · This repo | 企業常見替代 · Common enterprise options | 取捨 · Trade-off |
+|---|---|---|---|
+| Workflow 編排 · Orchestration | Temporal（self-hosted） | Temporal Cloud、AWS Step Functions、Argo Workflows、Airflow、Prefect、LangGraph（agent 內部狀態） | Temporal 適合長時間、需 signal/人工步驟的流程；Airflow/Argo 偏批次 DAG；Step Functions 綁 AWS。 · Temporal suits long-running flows with signals and human steps; Airflow/Argo are batch DAGs; Step Functions ties you to AWS. |
+| LLM gateway | LiteLLM | Kong AI Gateway、Portkey、Cloudflare AI Gateway、AWS Bedrock + API Gateway、Azure API Management | 重點是 key 管理、預算、fallback 與計量。 · The point is key management, budgets, fallback and metering. |
+| 推論 · Inference | Ollama | vLLM、TGI、NVIDIA NIM / Triton、AWS Bedrock、Azure OpenAI、Vertex AI | vLLM 吞吐量遠高於 Ollama；託管服務省維運但資料出境。 · vLLM has far higher throughput; managed services save ops but data leaves the premises. |
+| 向量資料庫 · Vector store | pgvector（CNPG） | OpenSearch k-NN、Elasticsearch、Milvus、Qdrant、Weaviate、Pinecone、Bedrock Knowledge Bases | pgvector 適合百萬級以下並與交易資料共存；更大規模或多租戶考慮專用引擎。 · pgvector fits up to millions of vectors alongside relational data; larger or multi-tenant loads favour a dedicated engine. |
+| RAG / Agent 框架 · Frameworks | 自寫 activity + Dify | LangChain、LlamaIndex、Haystack、Semantic Kernel、Bedrock Agents、Copilot Studio | 自寫可控、好測試；框架加速原型。 · Hand-written code is controllable and testable; frameworks speed up prototypes. |
+| LLM 可觀測 · LLM observability | Phoenix + OTel GenAI | Langfuse、LangSmith、Arize AX、Datadog LLM Observability、Helicone | 選 OTel 相容的工具避免綁定。 · Prefer OTel-compatible tools to avoid lock-in. |
+| 可觀測 · Observability | Prometheus、Grafana、Loki、Tempo、Alloy | Datadog、New Relic、Dynatrace、Elastic、Grafana Cloud、Mimir/Thanos、SkyWalking、Jaeger | 自建省授權費但要維運儲存與保留。 · Self-hosting saves licences but you run storage and retention. |
+| AIOps / 事件管理 · AIOps / incidents | 自寫 triage agent + Alertmanager | PagerDuty AIOps、Opsgenie、BigPanda、Moogsoft、Robusta、HolmesGPT、Shoreline、StackStorm、Rundeck | 商用產品提供告警關聯與值班排程；自寫的優勢是 policy 與權限可完全掌控。 · Commercial tools add correlation and on-call scheduling; hand-written gives full control of policy and permissions. |
+| GitOps / CD | Argo CD app-of-apps | Flux、Argo Rollouts（canary）、Spinnaker、Harness、GitLab CD | Argo Rollouts 可補漸進式發布。 · Argo Rollouts adds progressive delivery. |
+| 密碼管理 · Secrets | Sealed Secrets | External Secrets Operator + Vault / AWS Secrets Manager、SOPS、CSI Secret Store | 企業通常要集中輪替與稽核，ESO + Vault 較常見。 · Enterprises usually want central rotation and audit, so ESO + Vault is more common. |
+| 政策與執行期安全 · Policy and runtime | Kyverno、VAP、Falco、Cilium NP | OPA Gatekeeper、Tetragon、Sysdig Secure、Aqua、Prisma Cloud、Wiz | 商用 CNAPP 整合掃描、合規與執行期偵測。 · Commercial CNAPPs combine scanning, compliance and runtime detection. |
+| 服務網格 / mTLS · Mesh / mTLS | cert-manager 發憑證 + 應用層 mTLS、Cilium WireGuard | Istio、Linkerd、Cilium Service Mesh、SPIFFE/SPIRE | Mesh 自動化全服務 mTLS 與身分；本專案只對 Temporal 做應用層 mTLS。 · A mesh automates mTLS and identity for every service; this repo does app-level mTLS only for Temporal. |
+| 供應鏈 · Supply chain | Trivy、Syft、cosign keyless、gitleaks、Dependabot | Snyk、Grype、Anchore、Chainguard images、GitHub Advanced Security、Renovate | Distroless/Chainguard 基底可大幅降低 CVE 數。 · Distroless/Chainguard bases cut CVE counts sharply. |

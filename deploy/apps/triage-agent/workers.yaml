@@ -30,7 +30,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.17
+          image: aiops/rag-worker:0.1.18
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.worker"]
           ports:
@@ -98,7 +98,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.17
+          image: aiops/rag-worker:0.1.18
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.worker"]
           ports:

@@ -7,7 +7,7 @@
 | 中文 | English |
 |---|---|
 | Pod 是 Running，但 readiness probe 失敗（`/healthz` 回 503），所以 Service 沒有 endpoint。 | Pods are Running but fail their readiness probe (`/healthz` returns 503), so the Service has no endpoints. |
-| Log 出現 connection pool exhausted、deadlock、"giving up" 之類訊息，而且沒有新的 rollout。 | Logs show "connection pool exhausted", a deadlock or "giving up", with no recent rollout. |
+| Log 出現 deadlock、worker 全部卡住之類訊息，依賴（DB、下游服務）健康，而且最近的 rollout 之後原本正常。 | Logs show a deadlock or all workers blocked while dependencies (DB, downstream services) are healthy, and the current revision was working before. |
 
 ## 判斷 · Decide
 

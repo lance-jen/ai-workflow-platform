@@ -25,7 +25,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
-          image: aiops/rag-worker:0.1.17
+          image: aiops/rag-worker:0.1.18
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.api"]
           ports:

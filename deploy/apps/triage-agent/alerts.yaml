@@ -40,6 +40,9 @@ spec:
           expr: |
             sum by (namespace) (rate(shop_http_requests_total{namespace="apps", code=~"5.."}[2m]))
             / sum by (namespace) (rate(shop_http_requests_total{namespace="apps"}[2m])) > 0.05
+            # An unavailable Deployment is ShopApiUnavailable's incident: one incident, one triage run.
+            unless on (namespace)
+            max by (namespace) (kube_deployment_status_replicas_available{namespace="apps", deployment="shop-api"} < 1)
           for: 2m
           labels: {severity: warning, aiops_triage: "true", deployment: shop-api}
           annotations:

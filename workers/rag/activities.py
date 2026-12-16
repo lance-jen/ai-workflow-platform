@@ -221,7 +221,9 @@ class RagActivities:
     @activity.defn
     async def retrieve(self, question: str, top_k: int, min_score: float,
                        max_per_file: int = 0, keyword_boost: float = 0.0,
-                       hybrid: bool = False, alt_query: str = "") -> Retrieval:
+                       hybrid: bool = False, alt_query: str = "", path_prefix: str = "") -> Retrieval:
+        """Nearest chunks for the question. path_prefix limits the search to one folder of the
+        index (the triage agent searches "runbooks/" only); it applies to vector search."""
         queries = [question] + ([alt_query] if alt_query and not hybrid else [])
         vecs = await self._embed(queries)
         q = Vector(vecs[0])
@@ -230,13 +232,14 @@ class RagActivities:
         # Over-fetch when reranking so the per-file cap and keyword bonus have candidates to use.
         fetch = top_k * 5 if (max_per_file > 0 or keyword_boost > 0) else top_k
         rows = []
+        like = path_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         async with self.pool.connection() as conn:
             for v in vecs:
                 qv = Vector(v)
                 cur = await conn.execute(
                     """SELECT path, heading, content, 1 - (embedding <=> %s) AS score
-                       FROM chunks ORDER BY embedding <=> %s LIMIT %s""",
-                    (qv, qv, fetch),
+                       FROM chunks WHERE path LIKE %s ORDER BY embedding <=> %s LIMIT %s""",
+                    (qv, like, qv, fetch),
                 )
                 rows += await cur.fetchall()
         candidates = merge_hits([Hit(path=r[0], heading=r[1], text=r[2], score=float(r[3])) for r in rows])

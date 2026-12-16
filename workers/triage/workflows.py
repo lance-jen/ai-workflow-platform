@@ -139,14 +139,15 @@ class TriageWorkflow:
         query = f"{alert.name} {alert.annotations.get('summary', '')} {alert.annotations.get('description', '')}"
         try:
             r = await workflow.execute_activity(
-                "retrieve", args=[query.strip(), 3, 0.0, 0, 0.0, False, "", "runbooks/"],
+                "retrieve", args=[query.strip(), 4, 0.0, 3, 0.0, False, "", "runbooks/"],
                 result_type=Retrieval, task_queue=RAG_QUEUE,
                 schedule_to_close_timeout=timedelta(minutes=2), retry_policy=RetryPolicy(maximum_attempts=2))
         except ActivityError:
             self._log("runbook search failed; continuing without runbooks")
             return []
         books = [Runbook(h.path, h.heading, h.text, h.score) for h in r.hits if h.score >= RUNBOOK_MIN_SCORE]
-        self._log(f"runbooks: {', '.join(b.path for b in books) or 'none above threshold'}")
+        paths = list(dict.fromkeys(b.path for b in books))
+        self._log(f"runbooks: {', '.join(paths) or 'none above threshold'}")
         return books
 
     def _finish(self, outcome: str, why: str) -> TriageResult:

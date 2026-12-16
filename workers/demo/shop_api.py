@@ -71,7 +71,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/orders":
             if chaos.stuck:
                 code = 503
-                log.error("GET /api/orders 503: inventory connection pool exhausted (0/10 free), giving up")
+                log.error("GET /api/orders 503: inventory connection pool exhausted (0/10 free), giving up; "
+                          "inventory-service health check OK, pool did not recover")
             elif random.random() < chaos.error_rate:
                 code = 500
                 log.error("GET /api/orders 500: upstream payment-service returned malformed response")
@@ -90,7 +91,8 @@ class Handler(BaseHTTPRequestHandler):
             chaos.error_rate = float(parse_qs(url.query).get("rate", ["0.3"])[0])
         elif name == "stuck":
             chaos.stuck = True
-            log.error("inventory connection pool exhausted; requests will fail until restart")
+            log.error("inventory-service timed out; connection pool exhausted and stuck "
+                      "(connections are never returned after a timeout)")
         elif name == "leak":
             chaos.leaking = True
         elif name == "crash":

@@ -42,9 +42,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
+      - name: Committed credentials are SealedSecrets only
+        run: |
+          bad=$(grep -L '^kind: SealedSecret$' deploy/platform/secrets/*.yaml || true)
+          if [ -n "$bad" ]; then echo "::error::not a SealedSecret: $bad"; exit 1; fi
+          # Plain Secrets elsewhere (Argo CD repo registrations) may hold URLs, never credentials.
+          for f in $(grep -rlE '^kind: Secret$' deploy --include='*.yaml' | grep -v '^deploy/platform/secrets/'); do
+            if grep -qiE '^\s*(password|username|sshPrivateKey|[a-z_]*(key|token|secret)):' "$f"; then
+              echo "::error::credential field in plain Secret $f"; exit 1; fi
+          done
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
 
   image:
     needs: test

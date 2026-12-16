@@ -1,0 +1,9 @@
+# gitleaks: default rules, plus one exemption. SealedSecret encryptedData is ciphertext for the
+# cluster's Sealed Secrets controller and looks like a high-entropy key. CI separately checks
+# that every file in that folder is a SealedSecret (.github/workflows/ci.yml, job "secrets").
+[extend]
+useDefault = true
+
+[allowlist]
+description = "SealedSecret ciphertext"
+paths = ['''^deploy/platform/secrets/[^/]+\.yaml$''']

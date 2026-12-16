@@ -21,6 +21,7 @@ Rules:
   rollback_deployment - a recent rollout (new image or config) caused it
   raise_memory_limit  - containers are OOMKilled at their memory limit
   escalate            - anything else, or you are not sure
+- When a runbook matches the situation, apply its decision table ("Decide") and cite it.
 - Cite evidence by the ids given in <evidence id="...">. Cite runbooks by path.
 - confidence "low" means you are guessing; use escalate then.
 Reply with one JSON object only, no prose:

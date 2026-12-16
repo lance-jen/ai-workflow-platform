@@ -8,6 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python3 -c 'import sys, yaml; yaml.safe_dump({"groups": yaml.safe_load(open(sys.argv[1]))["spec"]["groups"]}, open(sys.argv[2], "w"), sort_keys=False)' rag-api-slo.yaml "$work/rules.yaml"
 cp tests/*.test.yaml "$work/"
+chmod 755 "$work" && chmod 644 "$work"/*   # promtool in Docker runs as nobody
 if command -v promtool >/dev/null; then
   (cd "$work" && promtool check rules rules.yaml && promtool test rules ./*.test.yaml)
 else

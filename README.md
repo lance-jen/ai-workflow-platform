@@ -1,5 +1,7 @@
 # AI Workflow Platform
 
+[![ci](https://github.com/lance-jen/ai-workflow-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/lance-jen/ai-workflow-platform/actions/workflows/ci.yml)
+
 > 完整的中英對照介紹、使用說明與架構圖：[docs/overview.md](docs/overview.md)
 > Full bilingual overview, user guide and architecture diagrams: [docs/overview.md](docs/overview.md)
 
@@ -14,8 +16,17 @@ A local, GitOps-managed platform for durable AI workflows, built entirely on a l
 | **OpenTelemetry GenAI 指標**，搭配 Prometheus、Grafana、Loki、Phoenix 做 AI 可觀測性，資源規劃見 [docs/capacity.md](docs/capacity.md) | **OpenTelemetry GenAI metrics** with Prometheus, Grafana, Loki and Phoenix for AI observability; sizing in [docs/capacity.md](docs/capacity.md) |
 | **縱深防禦**：audit log、Cilium 網路政策與 WireGuard、Pod Security Admission、ValidatingAdmissionPolicy、Falco、Sealed Secrets、最小權限 agent RBAC、OWASP LLM Top 10 緩解，見 [docs/security.md](docs/security.md) | **Defense in depth**: audit logging, Cilium network policy and WireGuard, Pod Security Admission, ValidatingAdmissionPolicy, Falco, Sealed Secrets, least-privilege agent RBAC, OWASP LLM Top 10 mitigations; see [docs/security.md](docs/security.md) |
 
-> 狀態：平台、可觀測性、LiteLLM 和學習筆記 RAG 助理（含評估集）已運作並驗證；下一個是告警分流 agent。見 [docs/roadmap.md](docs/roadmap.md)。
-> Status: platform, observability, LiteLLM and the study-notes RAG assistant (with an evaluation set) run and are verified; the alert-triage agent is next. See [docs/roadmap.md](docs/roadmap.md).
+### 亮點 · Highlights
+
+| 中文 | English |
+|---|---|
+| **SRE 告警分流 agent**：告警 → 唯讀蒐證 → RAG 查 runbook → LLM 診斷 → 確定性 policy → 人工核准 → 修復 → 驗證 → 事後報告（[docs/triage-agent.md](docs/triage-agent.md)） | **SRE alert-triage agent**: alert → read-only evidence → runbook retrieval → LLM diagnosis → deterministic policy → human approval → remediation → verification → postmortem draft ([docs/triage-agent.md](docs/triage-agent.md)) |
+| **SLO 與燃燒率告警**（promtool 單元測試）、**分散式 tracing**（Tempo、tail sampling、exemplar）、AI Ops 儀表板 | **SLOs with burn-rate alerts** (promtool-tested), **distributed tracing** (Tempo, tail sampling, exemplars), an AI Ops dashboard |
+| **供應鏈**：CI 釘選 SHA、Trivy、SBOM、cosign keyless 簽章、Kyverno 驗證（[docs/supply-chain.md](docs/supply-chain.md)） | **Supply chain**: SHA-pinned CI, Trivy, SBOM, cosign keyless signing, Kyverno verification ([docs/supply-chain.md](docs/supply-chain.md)) |
+| Demo 腳本與面試重點：[docs/demo.md](docs/demo.md) | Demo script and interview notes: [docs/demo.md](docs/demo.md) |
+
+> 狀態：平台、可觀測性、LiteLLM、RAG 助理和告警分流 agent（M1–M3）已運作並驗證；下一步是 GitOps PR 修復（M4）。見 [docs/roadmap.md](docs/roadmap.md)。
+> Status: platform, observability, LiteLLM, the RAG assistant and the alert-triage agent (M1–M3) run and are verified; GitOps-PR remediation (M4) is next. See [docs/roadmap.md](docs/roadmap.md).
 
 ## 架構 · Architecture
 
@@ -30,7 +41,7 @@ GitHub repo（唯一事實來源 · source of truth）
        -10..-1  AppProjects、Gateway API CRDs、Cilium、安全基線 · security baseline
        0..1     admission policies、Kyverno、Sealed Secrets、CNPG operator、Falco、Gateway、kube-prometheus-stack
        2..3     Postgres、Loki、OTel Collector、Phoenix、Temporal、Alloy、dashboards
-       4        LiteLLM、rag-worker、rag-api、triage-agent (RBAC)
+       4        LiteLLM、rag-worker、rag-api、triage-agent、shop-api (demo)
        5        Dify
 
 kind cluster "aiops" --(ExternalName "ollama")--> 筆電 · laptop 127.0.0.1:11434 --SSH--> Mac mini (Ollama)
@@ -44,9 +55,9 @@ kind cluster "aiops" --(ExternalName "ollama")--> 筆電 · laptop 127.0.0.1:114
 2. **Dify 低程式碼應用 · Dify low-code apps**（運作中 · running，[docs/dify.md](docs/dify.md)）
    - Dify Chatflow 經 SSRF proxy 呼叫 RAG API，由 Temporal 執行問答；模型走 LiteLLM，用 Dify 自己的 virtual key。
    - A Dify Chatflow calls the RAG API through an SSRF proxy, and Temporal runs the Q&A; models go through LiteLLM with Dify's own virtual key.
-3. **Kubernetes 告警分流 agent · Kubernetes alert-triage agent**（規劃中 · planned）
-   - Alertmanager webhook 啟動 Temporal workflow，agent 用唯讀工具調查，任何修復動作都要等人工核准。
-   - An Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval.
+3. **Kubernetes 告警分流 agent · Kubernetes alert-triage agent**（運作中 M1–M3 · running M1–M3）
+   - Alertmanager webhook 啟動 Temporal workflow，agent 用唯讀工具調查，任何修復動作都要在 `https://triage.aiops.localhost` 人工核准；`scripts/chaos.sh` 注入故障示範。
+   - An Alertmanager webhook starts a Temporal workflow, the agent investigates with read-only tools, and any remediation waits for human approval at `https://triage.aiops.localhost`; `scripts/chaos.sh` injects faults for the demo.
    - 規格 · Spec: [docs/triage-agent.md](docs/triage-agent.md)
 
 ## 前置需求 · Prerequisites

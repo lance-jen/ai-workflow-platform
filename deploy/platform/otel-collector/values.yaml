@@ -53,14 +53,6 @@ config:
         - context: datapoint
           statements:
             - keep_matching_keys(attributes, "^(gen_ai[._].*|.*user_api_key_alias)$")
-    # Span metrics keep service.name on the resource, which the Prometheus exporter turns into
-    # job/instance (renamed exported_job on scrape). Copy it onto each point as service_name.
-    transform/span-metric-service:
-      error_mode: ignore
-      metric_statements:
-        - context: datapoint
-          statements:
-            - set(attributes["service_name"], resource.attributes["service.name"])
     # PII redaction (OWASP LLM02). Every trace and log leaves the cluster's apps through this
     # collector, and Phoenix / Loki accept writes only from it (NetworkPolicy), so masking here
     # covers rag-worker and LiteLLM without touching either. Regex only: structured identifiers
@@ -157,7 +149,7 @@ config:
         exporters: [prometheus]
       metrics/spans:
         receivers: [spanmetrics, servicegraph]
-        processors: [memory_limiter, transform/span-metric-service, batch]
+        processors: [memory_limiter, batch]   # spanmetrics already labels points with service_name
         exporters: [prometheus]
       logs:
         receivers: [otlp]

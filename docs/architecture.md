@@ -253,7 +253,9 @@ flowchart LR
   LOKI --> GRAF
   TEMPO --> GRAF
   PROM --> AM
-  AM -.->|webhook, planned| TRI["triage-agent workflow"]
+  AM -->|webhook| TRI["triage-agent workflow"]
+  TRI -->|approval card| SLK["Slack (triage-slack bot,<br/>Socket Mode)"]
+  SLK -->|approve signal| TRI
 ```
 
 **中文**
@@ -267,7 +269,7 @@ flowchart LR
 - **Trace 和 log 互相跳轉：** Python log 每行帶 `trace_id=`；Grafana 從 Loki 的 log 行可以點到 Tempo 的 trace，從 span 也可以查回那段時間的 log。
 - **LLM trace：** 同一批 span 也送到 Phoenix，看 prompt、回應和 token；評估實驗也在 Phoenix 跑。
 - **日誌：** Pod 日誌、audit log、Falco 事件由 Alloy 送到 Loki。
-- **告警分流（規劃中）：** Alertmanager 的 webhook 之後會啟動告警分流 workflow。
+- **告警分流：** Alertmanager 的 webhook 啟動告警分流 workflow（[triage-agent.md](triage-agent.md)）；等核准時 Slack 出現卡片，按鈕送同一個 `approve` signal（[chatops.md](chatops.md)）。
 
 **English**
 
@@ -280,7 +282,7 @@ flowchart LR
 - **Traces and logs link both ways:** every Python log line carries `trace_id=`; Grafana jumps from a Loki line to its trace in Tempo and from a span back to the logs around it.
 - **LLM traces:** the same spans also go to Phoenix for prompts, responses and tokens; the evaluation experiments run there too.
 - **Logs:** Alloy ships Pod logs, the audit log and Falco events to Loki.
-- **Alert triage (planned):** an Alertmanager webhook will start the alert-triage workflow.
+- **Alert triage:** an Alertmanager webhook starts the alert-triage workflow ([triage-agent.md](triage-agent.md)); while it waits for approval a card appears in Slack, whose buttons send the same `approve` signal ([chatops.md](chatops.md)).
 
 ---
 

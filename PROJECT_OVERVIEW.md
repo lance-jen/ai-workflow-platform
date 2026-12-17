@@ -1,7 +1,7 @@
 # PROJECT_OVERVIEW · ai-workflow-platform
 
-> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.22`）。路徑皆相對於 repo 根目錄。
-> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.22`). Paths are relative to the repo root.
+> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.23`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.23`). Paths are relative to the repo root.
 
 ---
 
@@ -30,6 +30,7 @@
 | Codec server | `workers/rag/codec_server.py`, `codec.py` | `python -m rag.codec_server`（:8081） | Temporal UI 解密 payload；CORS 只允許 `CODEC_ALLOWED_ORIGIN` · decrypts payloads for the Temporal UI | `cryptography` AES-GCM |
 | Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
 | Triage API / 核准頁 · approval UI | `workers/triage/api.py`, `report.py` | `python -m triage.api`（:8080 webhook、:8090 UI） | Alertmanager webhook（Bearer `TRIAGE_WEBHOOK_TOKEN`）、核准頁（每位核准人一把金鑰，Secret `triage-approvers`）、Markdown 事後報告 · webhook, approval page (one key per approver), postmortem draft | `ThreadingHTTPServer`、嚴格 CSP、無 JS · strict CSP, no JS |
+| Slack ChatOps bot | `workers/triage/slack.py` | `python -m triage.slack` | 等核准時在 Slack 貼卡片（activity `notify`，queue `triage-notify`），Approve / Reject 送同一個 `approve` signal，結束時卡片換成結果；`/triage` 列出最近的 run。只有 runtime 動作能在 Slack 核准 · approval cards in Slack, buttons send the same signal; only runtime actions approvable there | slack_sdk Socket Mode（只連出 `*.slack.com`）|
 | Demo 應用 · Demo app | `workers/demo/shop_api.py` | `python -m demo.shop_api`（:8080、metrics :9090） | 故障注入目標：`stuck`、`errors`、`crash`、`oom` · fault-injection target | `http.server` |
 | RAG 評估 · RAG eval | `workers/eval/run_eval.py`, `questions.yaml` | `uv run --group eval python -m eval.run_eval` | 43 題，code evaluators，結果記到 Phoenix · 43 questions, code evaluators, logged to Phoenix | arize-phoenix-client |
 
@@ -265,7 +266,7 @@ flowchart TB
 ```
 
 ```bash
-./scripts/build-workers.sh 0.1.22
+./scripts/build-workers.sh 0.1.23
 ```
 
 | 步驟 · Step | 中文 | English |
@@ -298,7 +299,7 @@ cd workers && uv run --group eval python -m eval.run_eval --dry-run 3
 |---|---|---|
 | pytest | 單元與 workflow 測試（Temporal time-skipping test server）。 | Unit and workflow tests (Temporal time-skipping test server). |
 | test-slo.sh | promtool 跑 SLO 規則單元測試（本機無 promtool 時用 `prom/prometheus` 容器）。 | promtool unit tests for the SLO rules (falls back to the `prom/prometheus` container). |
-| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-17：72 過 0 失敗，Open WebUI 取代 Dify 後）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-17: 72 passed, 0 failed, after Open WebUI replaced Dify). |
+| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-17：77 過 0 失敗，加入 Slack bot 出口與 Tempo 檢查後）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-17: 77 passed, 0 failed, after adding the Slack bot egress and Tempo checks). |
 | run_eval | RAG 評估集，結果記到 Phoenix experiment。 | RAG eval set, logged as a Phoenix experiment. |
 
 ### 5.4 API / CLI 範例 · Examples
@@ -352,7 +353,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-2026-12-17 處理狀態（目前 image 0.1.22）· Status on 2026-12-17 (image now 0.1.22):
+2026-12-17 處理狀態（目前 image 0.1.23）· Status on 2026-12-17 (image now 0.1.23):
 
 | 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
 |---|---|---|---|---|

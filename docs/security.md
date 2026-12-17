@@ -19,7 +19,7 @@ Defense in depth across four layers. Status: **done** = manifest in this repo an
 - **嘗試該被允許的操作。**
 - **最後檢查 audit log。**
 
-最近一次執行：72 通過，0 失敗（2026-12-17，Open WebUI 取代 Dify 之後）。
+最近一次執行：77 通過，0 失敗（2026-12-17，加入 Slack ChatOps bot 之後）。
 
 Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be denied:**
@@ -37,7 +37,7 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be allowed.**
 - **checks the audit log.**
 
-Last run: 72 passed, 0 failed (2026-12-17, after Open WebUI replaced Dify).
+Last run: 77 passed, 0 failed (2026-12-17, after the Slack ChatOps bot was added).
 
 ## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
 

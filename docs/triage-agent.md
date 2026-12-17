@@ -149,7 +149,7 @@ Remediation comes in two kinds, see [ADR 0004](adr/0004-triage-agent-remediation
 | **第一版：** triage-api 提供核准頁 `https://triage.aiops.localhost/runs/<id>`，顯示摘要、證據、runbook、建議動作，有「核准」「拒絕」兩個按鈕，按下後送 Temporal signal。頁面走既有的 Gateway 和本機 CA。 | **First version:** triage-api serves `https://triage.aiops.localhost/runs/<id>` with the summary, evidence, runbooks and proposed action, plus Approve and Reject buttons that send a Temporal signal. It goes through the existing Gateway and local CA. |
 | 核准紀錄寫進 workflow 歷史（誰、何時、哪個動作），這就是稽核紀錄。 | The approval (who, when, which action) is recorded in the workflow history, which is the audit trail. |
 | 4 小時沒人回應 → 逾時，不執行，報告標記 `expired`。 | No answer in 4 hours → timeout, no action, report marked `expired`. |
-| **之後：** Slack 互動訊息（ChatOps），共用同一個 signal。 | **Later:** Slack interactive messages (ChatOps), sending the same signal. |
+| **Slack（2026-12-17 完成）：** 互動卡片共用同一個 signal，只有 runtime 動作能在 Slack 核准；見 [chatops.md](chatops.md)。 | **Slack (done 2026-12-17):** interactive cards send the same signal; only runtime actions can be approved in Slack. See [chatops.md](chatops.md). |
 
 ## 8. 資安 · Security
 

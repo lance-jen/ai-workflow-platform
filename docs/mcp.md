@@ -83,6 +83,11 @@ MCP `request_delete_pod` (client opencode) → triage run `ops-opencode-24966840
 
 | 中文 | English |
 |---|---|
+| **為什麼 `codemode: false`：** OpenCode 2.5 預設把 MCP 工具包成 Code Mode：只給模型一個 `execute` 工具，要模型寫 JavaScript 去呼叫工具。qwen3-8b 做不到，回覆解析不出來，結果是空的。關掉後 12 個工具直接以 function 送出，模型就會正常呼叫。 | **Why `codemode: false`:** OpenCode 2.5 wraps MCP tools in Code Mode by default: the model gets one `execute` tool and must write JavaScript that calls the tools. qwen3-8b cannot do that; its reply could not be parsed and came back empty. With Code Mode off, the 12 tools are sent as plain functions and the model calls them. |
+| **為什麼 `--standalone`：** OpenCode 2.x 預設連到共用的背景 server，那個 server 保留它第一次啟動時的環境變數，看不到啟動腳本給的 key 和 token（MCP 會回 401）。 | **Why `--standalone`:** OpenCode 2.x connects to a shared background server by default; that server keeps the environment it first started with and never sees the launcher's key and token (MCP returns 401). |
+| **為什麼逐一拒絕內建工具：** 「全部拒絕、只開放 MCP」的寫法會連 MCP 工具一起擋掉，模型看不到工具就會編造輸出。 | **Why deny built-in tools one by one:** a "deny all, allow MCP" rule also filtered out the MCP tools, and a model with no tools invents output. |
+| 除錯：`AIOPS_LLM_URL=http://127.0.0.1:18080/v1 scripts/opencode.sh` 可讓請求先經過本機的記錄 proxy。 | Debugging: `AIOPS_LLM_URL=http://127.0.0.1:18080/v1 scripts/opencode.sh` sends requests through a local logging proxy first. |
+| **實測 · Verified (2026-12-17)：** `scripts/opencode.sh run "列出 apps namespace 的 Pod"` → 模型呼叫 `aiops-ops_list_pods`（ops-mcp 記錄 `tool list_pods by opencode`），列出的 10 個 Pod 與叢集一致。 | `scripts/opencode.sh run "列出 apps namespace 的 Pod"` → the model called `aiops-ops_list_pods` (ops-mcp logged `tool list_pods by opencode`) and listed the same 10 Pods the cluster runs. |
 | 限制：qwen3-8b 的 context 是 8k，工具呼叫比大型模型不穩；需要時可換成較大的模型（LiteLLM 加一個 alias，key 加上該模型）。 | Limit: qwen3-8b has an 8k context and calls tools less reliably than large models; switch to a bigger model when needed (add a LiteLLM alias and allow it on the key). |
 
 ---

@@ -11,4 +11,6 @@ OPS_MCP_TOKEN=$(get ops-mcp-clients opencode); export OPS_MCP_TOKEN
 export NODE_EXTRA_CA_CERTS="$HOME/.config/aiops-ca/ca.crt"   # *.aiops.localhost is signed by the local CA
 # --standalone: a private server that inherits this environment. Without it OpenCode 2.x talks to
 # its shared background service, which keeps whatever environment it was first started with.
+# Override to debug, e.g. AIOPS_LLM_URL=http://127.0.0.1:18080/v1 for a local logging proxy.
+export AIOPS_LLM_URL="${AIOPS_LLM_URL:-https://litellm.aiops.localhost/v1}"
 exec opencode --standalone "$@"

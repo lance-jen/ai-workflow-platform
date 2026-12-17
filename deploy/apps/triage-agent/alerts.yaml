@@ -13,6 +13,10 @@ spec:
         - alert: AppsPodCrashLooping
           expr: max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace="apps", reason="CrashLoopBackOff"}) == 1
           for: 1m
+          # Each restart attempt leaves CrashLoopBackOff for a few seconds; without this the alert
+          # resolved ~35 s in and ended the run while it waited for approval (2026-12-17). Shorter
+          # than verify's 5-minute wait, so a fixed Pod still verifies.
+          keep_firing_for: 3m
           labels: {severity: warning, aiops_triage: "true"}
           annotations:
             summary: "Pod {{ $labels.pod }} is crash looping"

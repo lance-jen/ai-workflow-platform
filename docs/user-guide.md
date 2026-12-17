@@ -29,13 +29,24 @@
    Copy the admin password: `scripts/copy-secret.sh open-webui open-webui-credentials WEBUI_ADMIN_PASSWORD`.
 2. 開 `https://chat.aiops.localhost`，用 `admin@aiops.localhost` 登入。
    Open `https://chat.aiops.localhost` and sign in as `admin@aiops.localhost`.
-3. **左上角選模型 `notes-rag` 問文件；選 `qwen3-8b` 是一般聊天，不查文件。**
-   **Pick the model `notes-rag` at the top left to ask the docs; `qwen3-8b` is general chat without the docs.**
+3. **左上角選模型（每個模型是一個知識庫）：**
+   **Pick a model at the top left (each model is a knowledge base):**
+   - `handbook-rag`：公司工程規範（事故、變更、值班、SLO、部署、資安、AI 使用、到職）。
+     `handbook-rag`: the company engineering handbook (incidents, changes, on-call, SLOs, deployment, security, AI usage, onboarding).
+   - `platform-rag`：這個平台的使用手冊、架構文件與 runbook。
+     `platform-rag`: this platform's user guide, architecture docs and runbooks.
+   - `notes-rag`：整個索引，包含學習筆記。問題屬於規範或平台時，選對應的知識庫答得比較準（見 [rag.md](rag.md) 的評估）。
+     `notes-rag`: the whole index, including the study notes. For handbook or platform questions the matching knowledge base answers better (see the evaluation in [rag.md](rag.md)).
+   - `qwen3-8b`：一般聊天，不查文件。
+     `qwen3-8b`: general chat without the documents.
 4. 新增使用者：Admin Panel → Users → 新增。平台不開放自行註冊。
    Add users in Admin Panel → Users. Self sign-up is closed.
 
 **回答說「筆記中沒有找到相關內容」代表什麼？** 最相關的文件片段分數低於門檻（`min_score` 0.55），系統不呼叫 LLM、直接拒答，避免模型亂編。換個問法、加上正式術語，或先匯入相關文件。
 **What does "筆記中沒有找到相關內容" (nothing relevant found) mean?** The best chunk scored below the threshold (`min_score` 0.55), so the LLM was not called, to avoid made-up answers. Rephrase with the formal terms, or ingest the relevant documents first.
+
+**回答裡出現「文件中沒有這部分」：** 找到的片段只回答了一部分，模型明確標出沒有根據的部分，而不是自己補。
+**"文件中沒有這部分" (not in the documents) inside an answer:** the chunks covered only part of the question, and the model marks the part it has no source for instead of filling it in.
 
 **回答為什麼要 20 秒左右？** 模型是 Mac mini 上的 qwen3-8b，每次回答包含查詢改寫、檢索與生成，一般 10 到 30 秒；模型剛被卸載時第一題會更久。
 **Why does an answer take about 20 seconds?** The model is qwen3-8b on the Mac mini; each answer includes a query rewrite, retrieval and generation, usually 10 to 30 seconds, and longer for the first question after the model was unloaded.

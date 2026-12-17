@@ -42,7 +42,7 @@ flowchart LR
 | 中文 | English |
 |---|---|
 | 2. 開 `https://chat.aiops.localhost`，用 `admin@aiops.localhost` 登入。 | 2. Open `https://chat.aiops.localhost` and sign in as `admin@aiops.localhost`. |
-| 3. 左上角選模型：`notes-rag` 問筆記（例如「etcd 要怎麼備份？」），`qwen3-8b` 一般聊天。 | 3. Pick a model at the top left: `notes-rag` for the notes (e.g. "How do I back up etcd?"), `qwen3-8b` for general chat. |
+| 3. 左上角選模型：`notes-rag` 搜尋整個索引（例如「etcd 要怎麼備份？」）、`handbook-rag` 只查公司規範、`platform-rag` 只查平台文件與 runbook，`qwen3-8b` 一般聊天。 | 3. Pick a model at the top left: `notes-rag` searches the whole index (e.g. "How do I back up etcd?"), `handbook-rag` only the company handbook, `platform-rag` only the platform docs and runbooks, `qwen3-8b` general chat. |
 | 4. 新增使用者：Admin Panel → Users → 新增（不開放自行註冊）。 | 4. Add users: Admin Panel → Users → add (self sign-up is closed). |
 
 API（任何 OpenAI client 都能用 · works with any OpenAI client）：`ENABLE_API_KEYS` 預設關閉，所以沒有個人的 Open WebUI API key；叢集內可直接呼叫 rag-api。

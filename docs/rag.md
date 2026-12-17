@@ -296,6 +296,61 @@ Same dataset; only `rewrite` differs (experiments `baseline 2026-12-14` vs `rewr
 | **代價：** 每題多一次短的 LLM 呼叫（約 +1.4 s、數十個 token），包括最後被拒答的問題，所以「拒答不花 LLM」不再成立。 | **Cost:** one extra short LLM call per question (about +1.4 s and a few dozen tokens), including questions that end up refused, so a refusal is no longer LLM-free. |
 | **結論：預設開啟**（映像 0.1.14），Dify 經 rag-api 也一併套用。 | **Decision: on by default** (image 0.1.14); Dify gets it too through rag-api. |
 
+### 公司規範與平台文件：golden set 與知識庫範圍 · Handbook and platform docs: golden set and knowledge-base scope (2026-12-17)
+
+**新增的文件 · New documents:**
+
+| Prefix | 來源 · Source | 內容 · Content |
+|---|---|---|
+| `handbook` | `corpus/handbook/`（9 份，59 個片段 · 9 files, 59 chunks） | 虛構公司 Ridgehawk Cloud 的工程規範：事故、變更、值班、SLO、部署、資安、AI 使用、到職 · a fictional company's engineering handbook |
+| `platform-docs` | `docs/`（20 份，243 個片段；`.ragignore` 排除 `runbooks/` 與 `dify.md` · 20 files, 243 chunks） | 這個平台的文件，含新的[使用手冊](user-guide.md) · this platform's docs, including the new [user guide](user-guide.md) |
+
+**Golden set（`eval/golden.yaml`）：**
+- 47 題範圍內（基本 29、換句話說 4、英文 4、跨文件 2、平台文件 8），加上 6 題陷阱題（年假、出差補助、VPN、獎金、停車位、GPU 節點）。
+  47 in-scope questions (29 basic, 4 paraphrased, 4 English, 2 cross-document, 8 platform docs) plus 6 near-miss traps (leave, travel allowance, VPN, bonus, parking, GPU nodes).
+- 每題人工標註：可接受的來源檔、答案必須包含的事實（可列替代寫法）、參考答案。`tests/test_golden.py` 檢查每個事實真的出現在標註的來源裡，標註錯誤會讓測試失敗。
+  Each question is hand-labelled with acceptable source files, the facts a correct answer must contain (with alternative spellings), and a reference answer. `tests/test_golden.py` checks that every fact really is in the labelled sources, so a wrong label fails the tests.
+- 比 `questions.yaml` 多兩個評估器：`fact_recall`（答案包含幾成必要事實，拒答算 0）與 `mrr`（第一個正確來源的排名倒數）。
+  Two evaluators beyond `questions.yaml`: `fact_recall` (share of required facts in the answer; a refusal scores 0) and `mrr` (reciprocal rank of the first acceptable source).
+
+```bash
+uv run --group eval python -m eval.run_eval --set golden               # 搜尋整個索引 · whole index
+uv run --group eval python -m eval.run_eval --set golden --scope kb    # 每題用自己的知識庫 · each question's knowledge base
+```
+
+**結果 · Results**（資料集 · dataset `rag-golden-4a205253`，top_k 6、min_score 0.55、改寫開啟 · rewrite on）：
+
+| 評估器 · Evaluator | baseline (0.1.25) | 新 prompt，全索引 · new prompts, whole index | 新 prompt + 知識庫範圍 · new prompts + KB scope |
+|---|---|---|---|
+| `correct_behavior` (53) | 0.81 | 0.79 | **0.96** |
+| `retrieval_hit` (47) | 0.83 | 0.81 | **0.98** |
+| `mrr` (47) | 0.79 | 0.78 | **0.98** |
+| `source_precision` (47) | 0.30 | 0.30 | **0.79** |
+| `fact_recall` (47) | 0.74 | 0.81 | **0.95** |
+| `topic_coverage`（跨文件 · cross, 2） | 0.25 | 0.25 | **1.00** |
+| 陷阱題拒答 · near-miss refused (6) | 4/6 | 4/6 | **5/6** |
+| 不呼叫 LLM 就拒答 · refused at the gate (6) | 1/6 | 1/6 | **3/6** |
+
+| 中文 | English |
+|---|---|
+| **主要問題是學習筆記淹沒公司規範。** 索引裡 15,244 個筆記片段對 59 個規範片段，筆記裡也有事故、資安、錯誤預算的通用內容，分數常常更高。例如緊急變更題引用了筆記裡的「凍結期緊急變更流程」，MFA、JIT、P0 action item 題完全沒找到規範。baseline 的 `source_precision` 只有 0.30：6 個引用通常只有 1 個來自規範。 | **The main problem was study notes drowning out the handbook.** 15,244 note chunks against 59 handbook chunks, and the notes cover incidents, security and error budgets in general terms that often score higher. The emergency-change question cited the notes' "freeze-period emergency change" procedure; the MFA, JIT and P0-action questions never reached the handbook. Baseline `source_precision` was 0.30: usually 1 of 6 citations came from the handbook. |
+| **只改 prompt 幾乎沒有幫助（0.81 → 0.79）。** 改寫 prompt 原本只講 K8s 認證筆記，會把「錯誤預算」改寫成 PodDisruptionBudget；改成涵蓋整個知識庫後，改寫正確了，但檢索結果仍是筆記排在前面。生成 prompt 要求列出具體數字與條件，讓 `fact_recall` 0.74 → 0.81，可是分數門檻與排名沒有變。這說明問題在檢索，不在生成。 | **Prompts alone barely helped (0.81 → 0.79).** The rewrite prompt only mentioned K8s certification notes and turned "error budget" into PodDisruptionBudget; with the whole knowledge base in the prompt the rewrite is right, but the notes still rank first. The answer prompt's "list the concrete numbers and conditions" lifted `fact_recall` 0.74 → 0.81 without changing the ranking. The problem is retrieval, not generation. |
+| **知識庫範圍（collection）解決了它。** `AskInput.scope` 把檢索限制在指定的 path prefix；rag-api 對 Open WebUI 提供三個模型：`notes-rag`（整個索引，行為不變）、`handbook-rag`（`handbook/`）、`platform-rag`（`platform-docs/`、`runbooks/`）。使用者選模型就是選知識庫，和企業常見的「每個部門一個知識庫」相同。 | **Knowledge-base scope (collections) fixed it.** `AskInput.scope` restricts retrieval to path prefixes; rag-api offers Open WebUI three models: `notes-rag` (whole index, unchanged), `handbook-rag` (`handbook/`) and `platform-rag` (`platform-docs/`, `runbooks/`). Picking a model picks a knowledge base, the usual "one knowledge base per audience" design. |
+| **範圍內的陷阱題也比較容易在門檻擋下（1/6 → 3/6）：** 「VPN 怎麼設定」在全索引會碰到筆記裡的 AWS VPN（0.65），在規範範圍內找不到任何 0.55 以上的片段。 | **Traps are refused at the gate more often in scope (1/6 → 3/6):** "how do I set up the VPN" meets the notes' AWS VPN content (0.65) in the whole index, but nothing in the handbook scores 0.55. |
+| **pgvector 細節：** 加了範圍條件的 HNSW 查詢預設只看 `ef_search` 個候選，再套用過濾，小資料夾可能回傳不足。連線設定 `hnsw.iterative_scan = strict_order`（pgvector 0.8），讓掃描持續到湊滿為止。 | **pgvector detail:** a filtered HNSW scan looks at only `ef_search` candidates before filtering, so a small folder can come back short. Connections set `hnsw.iterative_scan = strict_order` (pgvector 0.8) so the scan continues until it has enough rows. |
+| **回歸檢查：** 學習筆記題組（`rag-notes-eval-c159ecfb`）用 0.1.26 重跑，索引已多了規範與平台文件、prompt 也換了：`correct_behavior` 1.00、`retrieval_hit` 1.00、`source_precision` 0.61（之前 0.61）、陷阱題 6/9 在門檻擋下（不變）。 | **Regression check:** the study-notes set (`rag-notes-eval-c159ecfb`) re-run on 0.1.26, with the handbook and platform docs now in the index and the new prompts: `correct_behavior` 1.00, `retrieval_hit` 1.00, `source_precision` 0.61 (was 0.61), traps refused at the gate 6/9 (unchanged). |
+
+**剩下的錯誤 · Remaining misses (KB scope):**
+
+| 題目 · Question | 原因 · Cause |
+|---|---|
+| `hb-jit`（production 存取最長多久） | 查詢改寫失敗（空字串），原問題的向量最接近到職指南裡的「production 唯讀權限」，資安規範的 JIT 片段低於 0.55。 · The rewrite came back empty; the original question lands nearest the onboarding guide's "production read access", and the security policy's JIT chunk scores below 0.55. |
+| `hb-mfa`、`hb-replicas` | 找到正確片段，但回答太短，漏掉「硬體金鑰 / authenticator」與「3 個 AZ」。 · Right chunk, but the answer is too short and drops "hardware key / authenticator" and "3 AZs". |
+| `oos-pf-gpu`（加 GPU 節點跑 vLLM） | ADR 0002 提到「換成 vLLM 只要改 LiteLLM 設定」，模型據此回答，再自行補上沒有引用的步驟。門檻與 prompt 都沒擋下這種部分相關的問題。 · ADR 0002 says switching to vLLM is a LiteLLM config change; the model answered from that and added uncited steps of its own. Neither the gate nor the prompt stops a partly-covered question like this. |
+
+**下一步 · Next:** 自動選知識庫（讓改寫步驟同時判斷問題屬於哪個知識庫，`notes-rag` 也能受益）、cross-encoder reranker、「上下文是否足以回答」的第二道關卡（處理 `oos-pf-gpu` 這類部分相關問題）。
+Automatic knowledge-base routing (let the rewrite step also pick the knowledge base, so `notes-rag` benefits too), a cross-encoder reranker, and a second "does the context answer this?" gate for partly-covered questions such as `oos-pf-gpu`.
+
 ## 建置與部署 · Build and deploy
 
 ```bash

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -45,7 +45,7 @@ requires-dist = [
     { name = "cryptography", specifier = "==51.0.1" },
     { name = "httpx", specifier = "==0.29.0" },
     { name = "mcp", specifier = "==2.3.0" },
-    { name = "openai", specifier = "==3.66.0" },
+    { name = "openai", specifier = "==3.68.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = "==1.46.1" },
     { name = "opentelemetry-instrumentation-httpx" },
     { name = "opentelemetry-sdk", specifier = "==1.46.1" },
@@ -62,7 +62,7 @@ dev = [
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 eval = [
-    { name = "arize-phoenix-client", specifier = "==3.8.0" },
+    { name = "arize-phoenix-client", specifier = "==5.0.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 
@@ -106,7 +106,7 @@ wheels = [
 
 [[package]]
 name = "arize-phoenix-client"
-version = "3.8.0"
+version = "5.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -118,9 +118,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/28/0f/0dfd5d484cfbc24e7c0bef19fe08b275c42504d3c39d404438bd61ad3db9/arize_phoenix_client-3.8.0.tar.gz", hash = "sha256:fa1f6848581f0fdd890e0375d737fcedfcc150d7e3a80d1cbe409cda90c72546", size = 320505, upload-time = "2026-11-23T20:18:21.944Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/bd/696e1a59822abcced6e1f2e39cfab638a85e7dc3197cb1be29129dc3b11d/arize_phoenix_client-5.0.0.tar.gz", hash = "sha256:0ea3b4781e6344ad613bbefa9e173a1df4a6eaaff9457fbaf1ce0fbd248ada6d", size = 357548, upload-time = "2026-12-11T22:13:04.188Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1a/49/13112059c000209bbe0822d75d8b695fa0bfc0b483591115b35ca8da7df9/arize_phoenix_client-3.8.0-py3-none-any.whl", hash = "sha256:379f9bb937f0ee4d42d4447e659e2a024d17f2ba469c877e37f70f909ecb52b8", size = 275261, upload-time = "2026-11-23T20:18:20.714Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/b7/1d28c45c3c3cac699c5a1c68aced04af4d35c826b7383f54a0bb1599681f/arize_phoenix_client-5.0.0-py3-none-any.whl", hash = "sha256:dfb3f85ce4a504eb4e78d96a32c31668f3c8721a395c6eb2ec3799fe354221e0", size = 299051, upload-time = "2026-12-11T22:13:02.581Z" },
 ]
 
 [[package]]
@@ -146,7 +146,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "(python_full_version < '3.15' and implementation_name != 'PyPy') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy')" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -906,7 +906,7 @@ wheels = [
 
 [[package]]
 name = "openai"
-version = "3.66.0"
+version = "3.68.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -916,9 +916,9 @@ dependencies = [
     { name = "sniffio" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2a/bc/3c0d9bae5d46d714a40b39477eb205e2fac3fef76945865d01994b4e4c63/openai-3.66.0.tar.gz", hash = "sha256:2764e304af68a61827c3f27f9e6aaf613fbdcad7c37a34b098f5a51e5fe4c934", size = 2444727, upload-time = "2026-12-07T20:10:32.089Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/77/d50158769fc3c645b55c50c9eb9d35e958b3fe13f1869ccf5144dcc5ad86/openai-3.68.0.tar.gz", hash = "sha256:a04a68c6806814da43fef48d889533437f7407b0ac676444447604b6032e006a", size = 2553289, upload-time = "2026-12-12T04:28:09.691Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/5b/4e59853072e27be02f6b5f8f4b0a5e0cec5ef3505b385358f77e2137d243/openai-3.66.0-py3-none-any.whl", hash = "sha256:8c7436cd737cc08dc33f6154f284065ebed17643ece9558982efa908fb76e794", size = 2511728, upload-time = "2026-12-07T20:10:29.642Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/c1/a6544b3d4cb0cf0f129ab3a0d66e81be1f1d885225542c90c69eb7008f75/openai-3.68.0-py3-none-any.whl", hash = "sha256:02f47b83d2cb76bc9b6717a41910d142ab5e99c5e1eeed66b1577bcb09f400aa", size = 2683719, upload-time = "2026-12-12T04:28:07.695Z" },
 ]
 
 [[package]]

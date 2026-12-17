@@ -32,6 +32,9 @@ sequenceDiagram
   BOT->>S: chat.update (outcome)
 ```
 
+**實測 · Verified (2026-12-17)：** `chaos.sh crash` → 04:49:41 告警 → 04:50:09 診斷 `delete_pod`、卡片出現 → 04:50:33 在 Slack 按 Approve（oncall-1）→ Pod 重建 → 04:55:33 驗證通過，卡片更新為 `remediated`。
+`chaos.sh crash` → alert at 04:49:41 → `delete_pod` proposed and card posted at 04:50:09 → Approve in Slack at 04:50:33 (oncall-1) → Pod recreated → verified at 04:55:33, card replaced with `remediated`.
+
 ---
 
 ## 2. 安全設計 · Security design

@@ -9,4 +9,6 @@ get() { kubectl --context kind-aiops -n apps get secret "$1" -o jsonpath="{.data
 LITELLM_API_KEY=$(get opencode-litellm LITELLM_API_KEY); export LITELLM_API_KEY
 OPS_MCP_TOKEN=$(get ops-mcp-clients opencode); export OPS_MCP_TOKEN
 export NODE_EXTRA_CA_CERTS="$HOME/.config/aiops-ca/ca.crt"   # *.aiops.localhost is signed by the local CA
-exec opencode "$@"
+# --standalone: a private server that inherits this environment. Without it OpenCode 2.x talks to
+# its shared background service, which keeps whatever environment it was first started with.
+exec opencode --standalone "$@"

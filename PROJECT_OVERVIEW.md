@@ -1,7 +1,7 @@
 # PROJECT_OVERVIEW · ai-workflow-platform
 
-> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.21`）。路徑皆相對於 repo 根目錄。
-> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.21`). Paths are relative to the repo root.
+> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.22`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.22`). Paths are relative to the repo root.
 
 ---
 
@@ -25,7 +25,7 @@
 |---|---|---|---|---|
 | RAG worker | `workers/rag/worker.py`, `workflows.py`, `activities.py` | `python -m rag.worker`（Dockerfile `ENTRYPOINT`） | Task queue `rag`：`IngestDocumentWorkflow`、`AskWorkflow`、`PruneDocumentsWorkflow`、`BackfillLexicalWorkflow` · task queue `rag` with the four workflows | temporalio 1.38、openai SDK 3.66 → LiteLLM、psycopg 3 pool（max 4）、pgvector（HNSW cosine）+ GIN lexical index |
 | 文件切塊與篩選 · Chunking and selection | `workers/rag/chunking.py`, `selection.py`, `lexical.py`, `rerank.py`, `rewrite.py` | — | 依標題切塊（`MAX_CHARS=1200`）；只收 git 追蹤的 `*.md`、≤ 400 KB、`.ragignore`、憑證格式掃描；BM25/RRF、查詢改寫 · heading-aware chunks; git-tracked `*.md` only, ≤ 400 KB, `.ragignore`, credential scan; BM25/RRF, query rewrite | 純 Python · plain Python |
-| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask`（Bearer `RAG_API_TOKEN`）→ 啟動 `AskWorkflow` · starts `AskWorkflow` | `http.server.ThreadingHTTPServer`、OTel server span |
+| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask` 與 OpenAI 相容的 `GET /v1/models`、`POST /v1/chat/completions`（模型 `notes-rag`，支援 SSE 串流；Bearer `RAG_API_TOKEN`）→ 每個問題啟動一個 `AskWorkflow` · `POST /v1/ask` plus OpenAI-compatible `/v1/models` and `/v1/chat/completions` (model `notes-rag`, SSE streaming); each question starts one `AskWorkflow` | `http.server.ThreadingHTTPServer`、OTel server span |
 | RAG CLI | `workers/rag/cli.py` | `python -m rag.cli ingest\|ask\|backfill-lexical` | 從筆電經 Gateway（mTLS passthrough）連 Temporal · connects to Temporal through the Gateway | argparse、temporalio client |
 | Codec server | `workers/rag/codec_server.py`, `codec.py` | `python -m rag.codec_server`（:8081） | Temporal UI 解密 payload；CORS 只允許 `CODEC_ALLOWED_ORIGIN` · decrypts payloads for the Temporal UI | `cryptography` AES-GCM |
 | Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
@@ -40,10 +40,10 @@
 | -3/-2 | Gateway API CRDs、Cilium | cilium 1.20.5 | CNI、WireGuard 加密、Gateway API（`*.aiops.localhost`）、Hubble、FQDN egress |
 | -1/0 | security-baseline、admission-policies、Kyverno 3.10.0、Sealed Secrets 2.22.0、cert-manager v1.21.3、metrics-server | — | NetworkPolicy、PSA namespaces、VAP/MAP、映像驗簽（Audit）、加密 Secret、Temporal CA |
 | 1 | CNPG operator 0.29.2、Falco 9.2.2、kube-prometheus-stack 94.6.0、temporal-pki、gateway | — | Postgres operator、runtime 偵測（modern_ebpf）、Prometheus/Grafana/Alertmanager、mTLS 憑證、HTTPRoutes |
-| 2 | database（CNPG `temporal-pg`，1 instance）、Loki 7.7.0、OTel Collector 0.184.3、Phoenix 14.0.3、Tempo 1.24.4 | — | Postgres（temporal、rag、litellm、dify DB）、logs、OTLP 管線（PII 遮罩、spanmetrics、servicegraph）、LLM traces、分散式 traces |
+| 2 | database（CNPG `temporal-pg`，1 instance）、Loki 7.7.0、OTel Collector 0.184.3、Phoenix 14.0.3、Tempo 1.24.4 | — | Postgres（temporal、rag、litellm、openwebui DB）、logs、OTLP 管線（PII 遮罩、spanmetrics、servicegraph）、LLM traces、分散式 traces |
 | 3 | Temporal 1.9.0（chart）、Alloy 1.16.0、dashboards、slo | — | Workflow 引擎、log 收集、Grafana dashboards、SLO PrometheusRule |
 | 4 | LiteLLM 1.110.4、rag-worker、shop-api、triage-agent | — | LLM gateway（virtual keys、預算、成本）、應用 workloads |
-| 5 | Dify 1.20（chart 0.41.0） | — | 低程式碼前端；HTTP 節點經 squid SSRF proxy 呼叫 `rag-api`；Redis（standalone）+ 外部 pgvector |
+| 5 | Open WebUI | v0.14.0-slim | 聊天前端：一般聊天走 LiteLLM，`notes-rag` 經 `rag-api` OpenAI 相容 API；Postgres `openwebui`（pgvector）· chat front end: LiteLLM for chat, `notes-rag` through rag-api's OpenAI-compatible API; Postgres `openwebui` (pgvector) |
 | 外部 · external | Ollama on Mac mini（qwen3:8b、bge-m3） | — | 推論；經 SSH tunnel + ExternalName Service 接入 · inference via SSH tunnel + ExternalName |
 
 ### 2.3 建置與 CI · Build and CI
@@ -63,7 +63,7 @@
 
 ```mermaid
 flowchart LR
-  U["使用者<br/>User"] --> D["Dify<br/>聊天介面"]
+  U["使用者<br/>User"] --> D["Open WebUI<br/>聊天介面"]
   D --> R["RAG 服務<br/>查文件・附出處"]
   R --> T["Temporal<br/>排程與重試"]
   T --> L["LiteLLM<br/>金鑰與預算"]
@@ -79,7 +79,7 @@ flowchart LR
 
 | 中文 | English |
 |---|---|
-| **上排：問答。** 使用者在 Dify 提問，RAG 服務到 Postgres（向量資料庫）找相關文件，Temporal 負責把「找文件 → 問模型」穩定跑完（失敗就重試），LiteLLM 管理金鑰與花費，最後由 Mac mini 上的本地模型產生有出處的答案。 | **Top row: Q&A.** A user asks in Dify, the RAG service finds matching documents in Postgres (vector store), Temporal runs "search → ask the model" reliably (retrying on failure), LiteLLM controls keys and spend, and the local model on the Mac mini writes an answer with citations. |
+| **上排：問答。** 使用者在 Open WebUI 提問，RAG 服務到 Postgres（向量資料庫）找相關文件，Temporal 負責把「找文件 → 問模型」穩定跑完（失敗就重試），LiteLLM 管理金鑰與花費，最後由 Mac mini 上的本地模型產生有出處的答案。 | **Top row: Q&A.** A user asks in Open WebUI, the RAG service finds matching documents in Postgres (vector store), Temporal runs "search → ask the model" reliably (retrying on failure), LiteLLM controls keys and spend, and the local model on the Mac mini writes an answer with citations. |
 | **下排：自動修復。** 監控發現異常 → 告警 → agent 收集證據、查 runbook、提出一個修復建議（同樣經過 Temporal 和 LiteLLM）→ 人按核准 → 系統執行並在 5 分鐘後確認問題解除。 | **Bottom row: self-healing.** Monitoring spots a problem → alert → the agent gathers evidence, checks runbooks and proposes one fix (also through Temporal and LiteLLM) → a human approves → the platform applies it and confirms 5 minutes later that it is resolved. |
 | **旁邊：可觀測。** 每一步的 log、trace 和指標都看得到。全部跑在一台筆電的 Kubernetes（kind）上，用 Argo CD 從 Git 部署。 | **Side: observability.** Logs, traces and metrics for every step. Everything runs on Kubernetes (kind) on one laptop, deployed from Git by Argo CD. |
 
@@ -99,10 +99,8 @@ flowchart TB
   subgraph K8s["kind cluster: aiops (Cilium, WireGuard)"]
     gw["Cilium Gateway<br/>*.aiops.localhost (TLS)<br/>temporal-api.localhost (passthrough)"]
 
-    subgraph difyNS["ns dify"]
-      dify["Dify api/worker"]
-      redis[("Redis")]
-      squid["SSRF proxy (squid)"]
+    subgraph owuiNS["ns open-webui"]
+      owui["Open WebUI :8080"]
     end
 
     subgraph apps["ns apps"]
@@ -126,7 +124,7 @@ flowchart TB
     end
 
     subgraph db["ns database"]
-      pg[("CNPG temporal-pg<br/>temporal · rag(pgvector) · litellm · dify")]
+      pg[("CNPG temporal-pg<br/>temporal · rag(pgvector) · litellm · openwebui(pgvector)")]
     end
 
     subgraph obs["ns observability"]
@@ -143,11 +141,11 @@ flowchart TB
   end
 
   user --> edge --> gw
-  gw --> dify & tui & codec & tapi & graf & litellm
+  gw --> owui & tui & codec & tapi & graf & litellm
   gw -- "mTLS passthrough" --> tfe
-  dify --> redis
-  dify -- "HTTP node" --> squid --> ragapi
-  dify -- "pgvector / metadata" --> pg
+  owui -- "notes-rag (OpenAI API)" --> ragapi
+  owui -- "chat (own key)" --> litellm
+  owui -- "users · chats" --> pg
   ragapi -- "StartWorkflow" --> tfe
   ragw -- "poll tasks" --> tfe
   ragw -- "embed / chat" --> litellm
@@ -180,7 +178,7 @@ flowchart TB
 
 | 路徑 · Path | 中文 | English |
 |---|---|---|
-| **A. 問答 · Ask** | Dify HTTP 節點 → squid（allow-list 只放 `rag-api`）→ `rag-api` 驗 Bearer → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Dify HTTP node → squid (allow-list only `rag-api`) → `rag-api` checks the bearer → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
+| **A. 問答 · Ask** | Open WebUI（模型 `notes-rag`）→ `rag-api` `/v1/chat/completions` 驗 Bearer → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Open WebUI (model `notes-rag`) → `rag-api` `/v1/chat/completions` checks the bearer → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
 | **B. 匯入 · Ingest** | `rag.cli ingest <dir> --prefix X`：篩選 git 追蹤的 Markdown → 每份文件一個 `IngestDocumentWorkflow`（workflow id 由路徑雜湊，同檔併發自動去重）→ 切塊、embedding（批次 16）、寫入 `documents`/`chunks` → `PruneDocumentsWorkflow` 移除已不在選集中的文件。 | `rag.cli ingest <dir> --prefix X`: select git-tracked Markdown → one `IngestDocumentWorkflow` per file (id hashed from the path, so concurrent ingests dedupe) → chunk, embed (batches of 16), write `documents`/`chunks` → `PruneDocumentsWorkflow` removes files that left the selection. |
 | **C. 告警分流 · Triage** | Prometheus 規則（`aiops_triage="true"`）→ Alertmanager webhook → `triage-api` 以 `triage-<fingerprint>-<startsAt>` 啟動 workflow（REJECT_DUPLICATE）→ read worker：`gather_context`（≤ 12k 字、遮罩）→ 跨 queue 呼叫 rag 的 `retrieve` 查 runbook → `diagnose`（JSON、只能選 enum 動作）→ `enforce_diagnosis` + `check_policy`（只限 `apps`、保護清單、設定類需 PR、1 小時冷卻）→ 等待核准 signal（逾時 4h）→ act worker `remediate` → 5 分鐘後 `verify` → 報告。 | Prometheus rule (`aiops_triage="true"`) → Alertmanager webhook → `triage-api` starts the workflow as `triage-<fingerprint>-<startsAt>` (REJECT_DUPLICATE) → read worker: `gather_context` (≤ 12k chars, redacted) → cross-queue `retrieve` on `rag` for runbooks → `diagnose` (JSON, enum action only) → `enforce_diagnosis` + `check_policy` (`apps` only, protected list, config actions need a PR, 1 h cooldown) → approval signal (4 h timeout) → act worker `remediate` → `verify` after 5 min → report. |
 | **D. 可觀測 · Telemetry** | 各服務送 OTLP → Collector（PII 遮罩）→（Collector 端 tail sampling）Tempo / Phoenix（GenAI spans）/ Loki；spanmetrics 產生 RED 指標與 exemplar → Prometheus → SLO recording rules → burn-rate 告警。 | Services send OTLP → Collector (PII redaction) → (tail sampling in the Collector) Tempo / Phoenix (GenAI spans) / Loki; spanmetrics produce RED metrics with exemplars → Prometheus → SLO recording rules → burn-rate alerts. |
@@ -300,7 +298,7 @@ cd workers && uv run --group eval python -m eval.run_eval --dry-run 3
 |---|---|---|
 | pytest | 單元與 workflow 測試（Temporal time-skipping test server）。 | Unit and workflow tests (Temporal time-skipping test server). |
 | test-slo.sh | promtool 跑 SLO 規則單元測試（本機無 promtool 時用 `prom/prometheus` 容器）。 | promtool unit tests for the SLO rules (falls back to the `prom/prometheus` container). |
-| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-16：74 過 0 失敗）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-16: 74 passed, 0 failed). |
+| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-17：72 過 0 失敗，Open WebUI 取代 Dify 後）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-17: 72 passed, 0 failed, after Open WebUI replaced Dify). |
 | run_eval | RAG 評估集，結果記到 Phoenix experiment。 | RAG eval set, logged as a Phoenix experiment. |
 
 ### 5.4 API / CLI 範例 · Examples
@@ -317,7 +315,7 @@ cd workers && uv run --frozen python -m rag.cli ingest ../docs/runbooks --prefix
 cd workers && uv run --frozen python -m rag.cli ask "Deployment 可用副本不足時要先看什麼？" --top-k 6 --min-score 0.55
 ```
 
-叢集內 HTTP（Dify HTTP 節點的呼叫方式；`rag-api` 未經 Gateway 對外）· In-cluster HTTP (how Dify's HTTP node calls it; `rag-api` is not exposed through the Gateway):
+叢集內 HTTP（`rag-api` 未經 Gateway 對外；Open WebUI 用的是 OpenAI 相容的 `/v1/chat/completions`）· In-cluster HTTP (`rag-api` is not exposed through the Gateway; Open WebUI uses the OpenAI-compatible `/v1/chat/completions`):
 
 ```bash
 curl -s -X POST http://rag-api.apps.svc:8082/v1/ask \
@@ -346,7 +344,7 @@ curl -s -X POST http://rag-api.apps.svc:8082/v1/ask \
 |---|---|
 | 約 3 分鐘後 `https://triage.aiops.localhost/` 出現 run；貼上自己的核准金鑰按 Approve（紀錄的核准人就是金鑰的主人）；5 分鐘後報告顯示 `remediated`。`./scripts/chaos.sh reset` 復原，`protected` 示範 policy 拒絕。 | After ~3 min a run appears at `https://triage.aiops.localhost/`; paste your own approver key and approve (the recorded approver is the key's owner); 5 minutes later the report shows `remediated`. `./scripts/chaos.sh reset` restores; `protected` demonstrates a policy denial. |
 
-UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoenix`、`temporal`、`temporal-codec`、`hubble`、`litellm`、`triage`、`dify` `.aiops.localhost`；Temporal gRPC：`temporal-api.localhost:443`。
+UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoenix`、`temporal`、`temporal-codec`、`hubble`、`litellm`、`triage`、`chat`（Open WebUI）`.aiops.localhost`；Temporal gRPC：`temporal-api.localhost:443`。
 
 ---
 
@@ -354,7 +352,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-2026-12-17 處理狀態（目前 image 0.1.21）· Status on 2026-12-17 (image now 0.1.21):
+2026-12-17 處理狀態（目前 image 0.1.22）· Status on 2026-12-17 (image now 0.1.22):
 
 | 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
 |---|---|---|---|---|
@@ -397,7 +395,8 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 | LLM gateway | LiteLLM | Kong AI Gateway、Portkey、Cloudflare AI Gateway、AWS Bedrock + API Gateway、Azure API Management | 重點是 key 管理、預算、fallback 與計量。 · The point is key management, budgets, fallback and metering. |
 | 推論 · Inference | Ollama | vLLM、TGI、NVIDIA NIM / Triton、AWS Bedrock、Azure OpenAI、Vertex AI | vLLM 吞吐量遠高於 Ollama；託管服務省維運但資料出境。 · vLLM has far higher throughput; managed services save ops but data leaves the premises. |
 | 向量資料庫 · Vector store | pgvector（CNPG） | OpenSearch k-NN、Elasticsearch、Milvus、Qdrant、Weaviate、Pinecone、Bedrock Knowledge Bases | pgvector 適合百萬級以下並與交易資料共存；更大規模或多租戶考慮專用引擎。 · pgvector fits up to millions of vectors alongside relational data; larger or multi-tenant loads favour a dedicated engine. |
-| RAG / Agent 框架 · Frameworks | 自寫 activity + Dify | LangChain、LlamaIndex、Haystack、Semantic Kernel、Bedrock Agents、Copilot Studio | 自寫可控、好測試；框架加速原型。 · Hand-written code is controllable and testable; frameworks speed up prototypes. |
+| RAG / Agent 框架 · Frameworks | 自寫 activity；Open WebUI 只當前端 · hand-written activities; Open WebUI as front end only | LangChain、LlamaIndex、Haystack、Semantic Kernel、Bedrock Agents、Copilot Studio | 自寫可控、好測試；框架加速原型。 · Hand-written code is controllable and testable; frameworks speed up prototypes. |
+| 聊天前端 · Chat front end | Open WebUI | LibreChat、LobeChat、AnythingLLM、Dify、Microsoft Copilot Studio、Slack / Teams bot | 只當前端時越薄越好，編排留在 workflow 引擎；低程式碼平台適合非工程團隊自建流程。 · As a pure front end, thinner is better and orchestration stays in the workflow engine; low-code platforms suit teams that build flows without engineers. |
 | LLM 可觀測 · LLM observability | Phoenix + OTel GenAI | Langfuse、LangSmith、Arize AX、Datadog LLM Observability、Helicone | 選 OTel 相容的工具避免綁定。 · Prefer OTel-compatible tools to avoid lock-in. |
 | 可觀測 · Observability | Prometheus、Grafana、Loki、Tempo、Alloy | Datadog、New Relic、Dynatrace、Elastic、Grafana Cloud、Mimir/Thanos、SkyWalking、Jaeger | 自建省授權費但要維運儲存與保留。 · Self-hosting saves licences but you run storage and retention. |
 | AIOps / 事件管理 · AIOps / incidents | 自寫 triage agent + Alertmanager | PagerDuty AIOps、Opsgenie、BigPanda、Moogsoft、Robusta、HolmesGPT、Shoreline、StackStorm、Rundeck | 商用產品提供告警關聯與值班排程；自寫的優勢是 policy 與權限可完全掌控。 · Commercial tools add correlation and on-call scheduling; hand-written gives full control of policy and permissions. |

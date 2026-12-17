@@ -216,7 +216,7 @@ if $K -n apps get deploy triage-api >/dev/null 2>&1; then
   AM=alertmanager-kube-prometheus-stack-alertmanager-0
   # Retried: the Alertmanager image's busybox wget sometimes segfaults (exit 139) on its own.
   am_ok=""
-  for _ in 1 2 3; do
+  for _ in 1 2 3 4 5 6; do
     if $K -n observability exec $AM -c alertmanager -- wget -qO- -T 5 $TA/healthz >/dev/null 2>&1; then am_ok=1; break; fi
     sleep 2
   done
@@ -254,14 +254,16 @@ if tcp observability outsider tempo.observability.svc:4317; then bad "pii: other
 if tcp observability outsider tempo.observability.svc:3200; then bad "pii: other observability pod queried Tempo"; else ok "pii: other observability pods cannot query Tempo"; fi
 
 echo "--- audit"
-if docker exec aiops-control-plane grep -q '"user":{"username":"system:serviceaccount:apps:triage-reader"' /var/log/kubernetes/audit/audit.log 2>/dev/null; then
+# The API server rotates the audit log at 50 MB (every ~30 min here), so search the rotated files too.
+AUDIT='/var/log/kubernetes/audit/audit*.log'
+if docker exec aiops-control-plane sh -c "grep -qs '\"user\":{\"username\":\"system:serviceaccount:apps:triage-reader\"' $AUDIT"; then
   ok "impersonated triage-reader requests are in the audit log"
 else
   # can-i uses SubjectAccessReview by the admin; look for impersonation instead
-  docker exec aiops-control-plane grep -q 'triage-reader' /var/log/kubernetes/audit/audit.log && ok "triage-reader appears in the audit log" || bad "triage-reader missing from audit log"
+  docker exec aiops-control-plane sh -c "grep -qs triage-reader $AUDIT" && ok "triage-reader appears in the audit log" || bad "triage-reader missing from audit log"
 fi
-docker exec aiops-control-plane grep -c '"objectRef":{"resource":"secrets"' /var/log/kubernetes/audit/audit.log | xargs -I{} echo "info  secret events logged: {}"
-if docker exec aiops-control-plane grep '"objectRef":{"resource":"secrets"' /var/log/kubernetes/audit/audit.log | grep -q '"requestObject"'; then bad "secret payload leaked into audit log"; else ok "no secret payloads in audit log"; fi
+docker exec aiops-control-plane sh -c "cat $AUDIT | grep -c '\"objectRef\":{\"resource\":\"secrets\"'" | xargs -I{} echo "info  secret events logged: {}"
+if docker exec aiops-control-plane sh -c "cat $AUDIT | grep '\"objectRef\":{\"resource\":\"secrets\"'" | grep -q '"requestObject"'; then bad "secret payload leaked into audit log"; else ok "no secret payloads in audit log"; fi
 
 $K -n apps delete pod plain worker --now >/dev/null 2>&1
 $K -n ai-platform delete pod probe-litellm --now >/dev/null 2>&1

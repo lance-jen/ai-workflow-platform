@@ -1,5 +1,12 @@
 # Dify 低程式碼應用層 · Dify Low-Code App Layer
 
+> **已移除 · Removed（2026-12-17）**
+>
+> | 中文 | English |
+> |---|---|
+> | Dify 已由 Open WebUI 取代（[ADR 0005](adr/0005-open-webui-replaces-dify.md)、[open-webui.md](open-webui.md)）。本文保留作為歷史紀錄；`dify/study-notes-assistant.yml` 仍可匯入任何 Dify，它呼叫的 `POST /v1/ask` 仍在。 | Dify was replaced by Open WebUI ([ADR 0005](adr/0005-open-webui-replaces-dify.md), [open-webui.md](open-webui.md)). This page is kept as history; `dify/study-notes-assistant.yml` still imports into any Dify, and the `POST /v1/ask` it calls still exists. |
+
+
 > 中英對照。技術名詞保留英文。
 > Bilingual (Traditional Chinese / English). Technical terms stay in English.
 

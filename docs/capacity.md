@@ -58,6 +58,7 @@ Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 12
 | **2026-12-10 實測（含 LiteLLM 和 Gateway）· Measured 2026-12-10 with LiteLLM and the Gateway** | **節點約 9.0 / 11.7 GiB；筆電 54 % 可用 · ~9.0 GiB nodes of 11.7; laptop 54 % free** |
 | Dify（api、worker、beat、web、proxy、sandbox、ssrf-proxy、plugin-daemon、redis）+ rag-api | 2026-12-11 閒置實測約 1.8 GiB（api 0.6、worker 0.4，其餘各 < 0.15）；上限合計約 5 GiB<br/>~1.8 GiB measured idle on 2026-12-11 (api 0.6, worker 0.4, the rest < 0.15 each); limits add up to ~5 GiB |
 | **2026-12-11 實測（含 Dify）· Measured 2026-12-11 with Dify** | **節點約 11.5 / 15.6 GiB；Docker VM 從 11.7 調到 15.6 GiB · ~11.5 GiB nodes of 15.6; Docker VM raised from 11.7 to 15.6 GiB** |
+| Open WebUI（1 Pod，取代 Dify 的 9 個 · one Pod, replacing Dify's nine） | 2026-12-17 實測約 0.34 GiB，上限 1 GiB；Dify 移除後釋出約 1.5 GiB<br/>~0.34 GiB measured on 2026-12-17, limit 1 GiB; removing Dify freed ~1.5 GiB |
 | **全部建好 · Full build-out** | **節點約 · nodes ~12 GiB** |
 
 ## 已經做的節省 · Savings already taken

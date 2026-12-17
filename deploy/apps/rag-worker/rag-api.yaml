@@ -41,6 +41,9 @@ spec:
             - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
             - {name: OTEL_SERVICE_NAME, value: rag-api}
+            # notes-rag routes each question to a knowledge base and boosts it (rag/route.py);
+            # "boost" won over "filter" on golden + notes evals, see docs/rag.md.
+            - {name: RAG_ROUTE, value: boost}
           envFrom:
             - secretRef: {name: rag-api-token}          # RAG_API_TOKEN
             - secretRef: {name: temporal-payload-keys}  # TEMPORAL_PAYLOAD_KEYS

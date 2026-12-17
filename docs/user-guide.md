@@ -35,8 +35,8 @@
      `handbook-rag`: the company engineering handbook (incidents, changes, on-call, SLOs, deployment, security, AI usage, onboarding).
    - `platform-rag`：這個平台的使用手冊、架構文件與 runbook。
      `platform-rag`: this platform's user guide, architecture docs and runbooks.
-   - `notes-rag`：整個索引，包含學習筆記。問題屬於規範或平台時，選對應的知識庫答得比較準（見 [rag.md](rag.md) 的評估）。
-     `notes-rag`: the whole index, including the study notes. For handbook or platform questions the matching knowledge base answers better (see the evaluation in [rag.md](rag.md)).
+   - `notes-rag`：整個索引，包含學習筆記。會先自動判斷問題屬於規範、平台還是筆記，優先引用該知識庫；但選對應的專用模型仍然最準（見 [rag.md](rag.md) 的評估）。
+     `notes-rag`: the whole index, including the study notes. It first guesses whether the question is about the handbook, the platform or the notes and ranks that knowledge base first; the dedicated model is still the most precise (see the evaluation in [rag.md](rag.md)).
    - `qwen3-8b`：一般聊天，不查文件。
      `qwen3-8b`: general chat without the documents.
 4. 新增使用者：Admin Panel → Users → 新增。平台不開放自行註冊。

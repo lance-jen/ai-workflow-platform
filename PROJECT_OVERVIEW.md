@@ -1,7 +1,7 @@
 # PROJECT_OVERVIEW · ai-workflow-platform
 
-> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.26`）。路徑皆相對於 repo 根目錄。
-> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.26`). Paths are relative to the repo root.
+> 本文件依 2026-12-18 的程式碼產出（image `aiops/rag-worker:0.1.27`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-18 (image `aiops/rag-worker:0.1.27`). Paths are relative to the repo root.
 
 ---
 
@@ -25,7 +25,7 @@
 |---|---|---|---|---|
 | RAG worker | `workers/rag/worker.py`, `workflows.py`, `activities.py` | `python -m rag.worker`（Dockerfile `ENTRYPOINT`） | Task queue `rag`：`IngestDocumentWorkflow`、`AskWorkflow`、`PruneDocumentsWorkflow`、`BackfillLexicalWorkflow` · task queue `rag` with the four workflows | temporalio 1.38、openai SDK 3.66 → LiteLLM、psycopg 3 pool（max 4）、pgvector（HNSW cosine）+ GIN lexical index |
 | 文件切塊與篩選 · Chunking and selection | `workers/rag/chunking.py`, `selection.py`, `lexical.py`, `rerank.py`, `rewrite.py` | — | 依標題切塊（`MAX_CHARS=1200`）；只收 git 追蹤的 `*.md`、≤ 400 KB、`.ragignore`、憑證格式掃描；BM25/RRF、查詢改寫 · heading-aware chunks; git-tracked `*.md` only, ≤ 400 KB, `.ragignore`, credential scan; BM25/RRF, query rewrite | 純 Python · plain Python |
-| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask` 與 OpenAI 相容的 `GET /v1/models`、`POST /v1/chat/completions`（每個模型是一個知識庫：`notes-rag` 全索引、`handbook-rag` 公司規範、`platform-rag` 平台文件與 runbook；支援 SSE 串流；Bearer `RAG_API_TOKEN`）→ 每個問題啟動一個 `AskWorkflow`，帶著該知識庫的 `scope` · `POST /v1/ask` plus OpenAI-compatible `/v1/models` and `/v1/chat/completions` (one model per knowledge base: `notes-rag` whole index, `handbook-rag` company handbook, `platform-rag` platform docs and runbooks; SSE streaming); each question starts one `AskWorkflow` with that knowledge base's `scope` | `http.server.ThreadingHTTPServer`、OTel server span |
+| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask` 與 OpenAI 相容的 `GET /v1/models`、`POST /v1/chat/completions`（每個模型是一個知識庫：`notes-rag` 全索引並自動判斷知識庫、`handbook-rag` 公司規範、`platform-rag` 平台文件與 runbook；支援 SSE 串流；Bearer `RAG_API_TOKEN`）→ 每個問題啟動一個 `AskWorkflow`，帶著該知識庫的 `scope` · `POST /v1/ask` plus OpenAI-compatible `/v1/models` and `/v1/chat/completions` (one model per knowledge base: `notes-rag` whole index with automatic knowledge-base routing, `handbook-rag` company handbook, `platform-rag` platform docs and runbooks; SSE streaming); each question starts one `AskWorkflow` with that knowledge base's `scope` | `http.server.ThreadingHTTPServer`、OTel server span |
 | RAG CLI | `workers/rag/cli.py` | `python -m rag.cli ingest\|ask\|backfill-lexical` | 從筆電經 Gateway（mTLS passthrough）連 Temporal · connects to Temporal through the Gateway | argparse、temporalio client |
 | Codec server | `workers/rag/codec_server.py`, `codec.py` | `python -m rag.codec_server`（:8081） | Temporal UI 解密 payload；CORS 只允許 `CODEC_ALLOWED_ORIGIN` · decrypts payloads for the Temporal UI | `cryptography` AES-GCM |
 | Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
@@ -200,7 +200,7 @@ flowchart TB
 
 | 路徑 · Path | 中文 | English |
 |---|---|---|
-| **A. 問答 · Ask** | Open WebUI（選知識庫模型 `notes-rag` / `handbook-rag` / `platform-rag`）→ `rag-api` `/v1/chat/completions` 驗 Bearer、把模型對應成 `scope` → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW，只搜 `scope` 內的路徑；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Open WebUI (pick a knowledge-base model: `notes-rag` / `handbook-rag` / `platform-rag`) → `rag-api` `/v1/chat/completions` checks the bearer and maps the model to a `scope` → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW, only paths inside `scope`; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
+| **A. 問答 · Ask** | Open WebUI（選知識庫模型 `notes-rag` / `handbook-rag` / `platform-rag`）→ `rag-api` `/v1/chat/completions` 驗 Bearer、把模型對應成 `scope` → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題），`notes-rag` 同時 `route_query` 判斷知識庫 → `retrieve`（bge-m3 向量 + HNSW，只搜 `scope` 內的路徑，路由選中的知識庫排序加分；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Open WebUI (pick a knowledge-base model: `notes-rag` / `handbook-rag` / `platform-rag`) → `rag-api` `/v1/chat/completions` checks the bearer and maps the model to a `scope` → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original), and for `notes-rag` `route_query` in parallel → `retrieve` (bge-m3 + HNSW, only paths inside `scope`, the routed knowledge base ranked up; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
 | **B. 匯入 · Ingest** | `rag.cli ingest <dir> --prefix X`：篩選 git 追蹤的 Markdown → 每份文件一個 `IngestDocumentWorkflow`（workflow id 由路徑雜湊，同檔併發自動去重）→ 切塊、embedding（批次 16）、寫入 `documents`/`chunks` → `PruneDocumentsWorkflow` 移除已不在選集中的文件。 | `rag.cli ingest <dir> --prefix X`: select git-tracked Markdown → one `IngestDocumentWorkflow` per file (id hashed from the path, so concurrent ingests dedupe) → chunk, embed (batches of 16), write `documents`/`chunks` → `PruneDocumentsWorkflow` removes files that left the selection. |
 | **C. 告警分流 · Triage** | Prometheus 規則（`aiops_triage="true"`）→ Alertmanager webhook → `triage-api` 以 `triage-<fingerprint>-<startsAt>` 啟動 workflow（REJECT_DUPLICATE）→ read worker：`gather_context`（≤ 12k 字、遮罩）→ 跨 queue 呼叫 rag 的 `retrieve` 查 runbook → `diagnose`（JSON、只能選 enum 動作）→ `enforce_diagnosis` + `check_policy`（只限 `apps`、保護清單、設定類需 PR、1 小時冷卻）→ 等待核准 signal（逾時 4h）→ act worker `remediate` → 5 分鐘後 `verify` → 報告。 | Prometheus rule (`aiops_triage="true"`) → Alertmanager webhook → `triage-api` starts the workflow as `triage-<fingerprint>-<startsAt>` (REJECT_DUPLICATE) → read worker: `gather_context` (≤ 12k chars, redacted) → cross-queue `retrieve` on `rag` for runbooks → `diagnose` (JSON, enum action only) → `enforce_diagnosis` + `check_policy` (`apps` only, protected list, config actions need a PR, 1 h cooldown) → approval signal (4 h timeout) → act worker `remediate` → `verify` after 5 min → report. |
 | **E. 對話式維運 · ChatOps / MCP** | OpenCode（agent `ops`，只開放 MCP 工具、`codemode: false`）→ `mcp.aiops.localhost` Bearer token 對應 client 名稱 → `ops-mcp`：唯讀工具直接查 K8s API（只限 `apps`）、Prometheus、RAG、分流紀錄；`host_health` 跑 `OpsCheckWorkflow` → Ansible worker 唯讀 playbook。`request_*` 工具以 `ops-<client>-<id>` 啟動 `TriageWorkflow`（`OpsRequest`：跳過 LLM，policy、核准、執行、驗證照走）→ 網頁或 Slack 卡片核准 → act worker 或 Ansible（`ollama-restart`）→ 60 s 後驗證。 | OpenCode (agent `ops`, MCP tools only, `codemode: false`) → `mcp.aiops.localhost`, Bearer token mapped to a client name → `ops-mcp`: read tools query the K8s API (`apps` only), Prometheus, RAG and triage runs; `host_health` runs `OpsCheckWorkflow` → read-only Ansible playbook. `request_*` tools start `TriageWorkflow` as `ops-<client>-<id>` (`OpsRequest`: skips the LLM; policy, approval, act and verify still run) → approval on the web page or a Slack card → act worker or Ansible (`ollama-restart`) → verify after 60 s. |
@@ -288,7 +288,7 @@ flowchart TB
 ```
 
 ```bash
-./scripts/build-workers.sh 0.1.26
+./scripts/build-workers.sh 0.1.27
 ```
 
 | 步驟 · Step | 中文 | English |
@@ -394,7 +394,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-2026-12-17 處理狀態（目前 image 0.1.26）· Status on 2026-12-17 (image now 0.1.26):
+2026-12-18 處理狀態（目前 image 0.1.27）· Status on 2026-12-18 (image now 0.1.27):
 
 | 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
 |---|---|---|---|---|
@@ -414,7 +414,8 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 | Triage 營運指標 · Triage metrics | MTTR、各 outcome 比例、等待核准時間；Grafana annotation 標出每次修復；報告寫入資料庫（目前只存在 Temporal，保留 30 天）。 | MTTR, outcome ratios, time waiting for approval; Grafana annotations per remediation; persist reports in a database (today only in Temporal, 30-day retention). |
 | SLO 實測 · Exercise the SLOs | 用 k6 打 `rag-api` 讓 burn-rate 告警真的觸發一次，並串到 triage。 | Drive `rag-api` with k6 until a burn-rate alert fires, and route it to triage. |
 | API 非同步化 · Async API | `rag-api` 同步等 workflow（最長 300 s）；改成 202 + workflow id 輪詢，或 streaming。 | `rag-api` blocks on the workflow (up to 300 s); return 202 + workflow id for polling, or stream. |
-| RAG golden set 與知識庫範圍 · RAG golden set and KB scope | ✅ 已完成（0.1.26）：公司規範 + 平台文件 53 題。只改 prompt 時正確率 0.81 → 0.79；加上知識庫範圍 0.96，來源精確度 0.30 → 0.79，事實命中 0.74 → 0.95；學習筆記題組不退步。下一步：自動判斷問題屬於哪個知識庫、cross-encoder reranker。 | ✅ Done (0.1.26): 53 handbook + platform-docs questions. Prompts alone took correctness 0.81 → 0.79; with knowledge-base scope 0.96, source precision 0.30 → 0.79, facts 0.74 → 0.95; the study-notes set did not regress. Next: route questions to a knowledge base automatically, cross-encoder reranker. |
+| RAG golden set 與知識庫範圍 · RAG golden set and KB scope | ✅ 已完成（0.1.26）：公司規範 + 平台文件 53 題。只改 prompt 時正確率 0.81 → 0.79；加上知識庫範圍 0.96，來源精確度 0.30 → 0.79，事實命中 0.74 → 0.95；學習筆記題組不退步。下一步：cross-encoder reranker。 | ✅ Done (0.1.26): 53 handbook + platform-docs questions. Prompts alone took correctness 0.81 → 0.79; with knowledge-base scope 0.96, source precision 0.30 → 0.79, facts 0.74 → 0.95; the study-notes set did not regress. Next: cross-encoder reranker. |
+| 自動判斷知識庫 · Knowledge-base routing | ✅ 已完成（0.1.27）：`notes-rag` 先用一次 LLM 呼叫判斷問題屬於規範、平台或筆記，再把該知識庫排序加分（`boost`）。公司規範題正確率 0.79 → 0.94，學習筆記題 1.00 → 0.98；只搜選中知識庫的 `filter` 模式規範題 0.96 但筆記題掉到 0.88，所以預設 `boost`。 | ✅ Done (0.1.27): `notes-rag` labels each question handbook, platform or notes with one LLM call and ranks that knowledge base up (`boost`). Handbook correctness 0.79 → 0.94, study notes 1.00 → 0.98; `filter` (search only the chosen knowledge base) scored 0.96 on the handbook but dropped the notes to 0.88, so `boost` is the default. |
 | 檢索快取 · Retrieval cache | 對熱門問題快取 embedding 與檢索結果（Redis 或 LiteLLM cache），減少對單一推論節點的壓力。 | Cache embeddings and retrieval results for frequent questions (Redis or LiteLLM cache) to relieve the single inference node. |
 | 指標保留 · Metric retention | Prometheus 2 天不足以算 30 天 SLO；加 Thanos/Mimir 或 remote-write。 | Two days of Prometheus is too short for a 30-day SLO; add Thanos/Mimir or remote-write. |
 

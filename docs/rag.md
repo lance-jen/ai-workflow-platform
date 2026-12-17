@@ -348,8 +348,44 @@ uv run --group eval python -m eval.run_eval --set golden --scope kb    # 每題�
 | `hb-mfa`、`hb-replicas` | 找到正確片段，但回答太短，漏掉「硬體金鑰 / authenticator」與「3 個 AZ」。 · Right chunk, but the answer is too short and drops "hardware key / authenticator" and "3 AZs". |
 | `oos-pf-gpu`（加 GPU 節點跑 vLLM） | ADR 0002 提到「換成 vLLM 只要改 LiteLLM 設定」，模型據此回答，再自行補上沒有引用的步驟。門檻與 prompt 都沒擋下這種部分相關的問題。 · ADR 0002 says switching to vLLM is a LiteLLM config change; the model answered from that and added uncited steps of its own. Neither the gate nor the prompt stops a partly-covered question like this. |
 
-**下一步 · Next:** 自動選知識庫（讓改寫步驟同時判斷問題屬於哪個知識庫，`notes-rag` 也能受益）、cross-encoder reranker、「上下文是否足以回答」的第二道關卡（處理 `oos-pf-gpu` 這類部分相關問題）。
-Automatic knowledge-base routing (let the rewrite step also pick the knowledge base, so `notes-rag` benefits too), a cross-encoder reranker, and a second "does the context answer this?" gate for partly-covered questions such as `oos-pf-gpu`.
+**下一步 · Next:** 自動選知識庫（已完成，見下一節）、cross-encoder reranker、「上下文是否足以回答」的第二道關卡（處理 `oos-pf-gpu` 這類部分相關問題）。
+Automatic knowledge-base routing (done, next section), a cross-encoder reranker, and a second "does the context answer this?" gate for partly-covered questions such as `oos-pf-gpu`.
+
+### 自動判斷知識庫 · Automatic knowledge-base routing (2026-12-18)
+
+| 中文 | English |
+|---|---|
+| **問題：** 知識庫範圍只在使用者選對模型時有效。用 `notes-rag`（整個索引）問公司規範，正確率仍是 0.79。 | **Problem:** knowledge-base scope only helps when the user picks the right model. Asking `notes-rag` (whole index) about the handbook still scored 0.79. |
+| **做法：** `rag/route.py` 在檢索前多一次 LLM 呼叫（qwen3-8b、temperature 0、最多 8 token），把問題標成 `handbook`、`platform`、`notes` 或 `all`，和查詢改寫平行執行，p50 約 0.35 秒。`all`、無法解析或呼叫失敗都搜尋整個索引；指定了 `scope`（`handbook-rag`、`platform-rag`）就不路由。 | **How:** `rag/route.py` adds one LLM call before retrieval (qwen3-8b, temperature 0, at most 8 tokens) that labels the question `handbook`, `platform`, `notes` or `all`. It runs in parallel with query rewriting, p50 about 0.35 s. `all`, an unparseable answer or a failed call searches the whole index; an explicit `scope` (`handbook-rag`, `platform-rag`) skips routing. |
+| **兩種模式（`AskInput.route`）：** `filter` 只搜尋選中的知識庫，找不到 0.55 以上的片段才退回整個索引；`boost` 同時搜尋整個索引和選中的知識庫，排序時選中知識庫的片段加 `route_boost`（預設 0.1）。兩種模式的拒答門檻都用原始 cosine 分數，加分只影響排序。 | **Two modes (`AskInput.route`):** `filter` searches only the chosen knowledge base and falls back to the whole index when nothing scores 0.55; `boost` searches the whole index plus the chosen knowledge base and adds `route_boost` (default 0.1) to the chosen knowledge base's chunks when ranking. In both modes the refusal gate uses the raw cosine score; the bonus only changes the order. |
+| **路由器本身的準確率（離線）：** 96 題評估問題 88 題對，錯的 8 題中 7 題是學習筆記題被標成 `platform` 或 `handbook`（例如 Argo CD 自動同步、Gateway API，平台文件也談這些元件）。另寫 22 題沒用來調 prompt 的 hold-out 題（`eval/router_holdout.yaml`），22/22 正確。 | **Router accuracy (offline):** 88 of 96 eval questions right; 7 of the 8 misses are study-notes questions labelled `platform` or `handbook` (Argo CD auto-sync, Gateway API: the platform docs discuss those components too). A 22-question hold-out set never used to tune the prompt (`eval/router_holdout.yaml`) scored 22/22. |
+
+| 指標 · Metric | 整個索引 · Whole index | 手動選知識庫 · Manual KB | 路由 `filter` | 路由 `boost` |
+|---|---|---|---|---|
+| golden `correct_behavior`（53） | 0.79 | 0.96 | **0.96** | 0.94 |
+| golden `source_precision` | 0.30 | 0.79 | **0.79** | 0.59 |
+| golden `fact_recall` | 0.81 | 0.95 | 0.95 | 0.94 |
+| golden `retrieval_hit` | 0.81 | 0.98 | 0.98 | 0.98 |
+| 學習筆記 · notes `correct_behavior`（43） | **1.00** | — | 0.88 | 0.98 |
+| 學習筆記 · notes `retrieval_hit` | **1.00** | — | 0.85 | 0.97 |
+| 學習筆記 · notes `source_precision` | **0.61** | — | 0.50 | 0.57 |
+
+| 中文 | English |
+|---|---|
+| **`filter` 在公司規範上等於手動選知識庫，但會傷到學習筆記。** 路由錯的筆記題（Argo CD、Gateway API、error budget）只搜尋平台文件或規範，那裡也有 0.55 以上的片段，所以不會退回整個索引，回答來源錯誤：筆記題正確率 1.00 → 0.88。 | **`filter` matches manual KB selection on the handbook but hurts the study notes.** Misrouted notes questions (Argo CD, Gateway API, error budget) search only the platform docs or handbook, which also have chunks above 0.55, so there is no fallback and the answer cites the wrong sources: notes correctness 1.00 → 0.88. |
+| **`boost` 兩邊都接近最佳，所以 rag-api 預設用 `boost`（`RAG_ROUTE=boost`）。** 公司規範 0.79 → 0.94，學習筆記只掉 1 題（`para-etcd`，被標成 `platform` 後引用了平台的 etcd 內容）。路由錯了只是排序偏移，正確的片段仍在候選裡。代價是 `source_precision` 比 `filter` 低（0.59 對 0.79），6 個引用裡平均有 2 個來自筆記。 | **`boost` is close to the best on both sets, so rag-api uses `boost` by default (`RAG_ROUTE=boost`).** Handbook 0.79 → 0.94, and the study notes lose one question (`para-etcd`, labelled `platform` and answered from the platform's etcd content). A wrong route only shifts the ranking; the right chunks stay in the candidate list. The cost is lower `source_precision` than `filter` (0.59 vs 0.79): about 2 of 6 citations still come from the notes. |
+| **要最高精確度時仍選專用模型：** `handbook-rag`、`platform-rag` 不經路由，直接限制範圍。 | **For the highest precision, still pick a dedicated model:** `handbook-rag` and `platform-rag` skip routing and restrict the scope directly. |
+| **陷阱題：** `boost` 有 2/6 在門檻擋下，`filter` 0/6（退回整個索引後總會碰到 0.55 以上的筆記），但兩者大多仍由模型回答「文件中沒有」：`filter` 5/6、`boost` 4/6 行為正確。 | **Traps:** `boost` refuses 2/6 at the gate and `filter` 0/6 (after the fallback the whole index always has a note above 0.55), but the model still mostly answers "not in the documents": `filter` 5/6 and `boost` 4/6 behave correctly. |
+
+```bash
+uv run --group eval python -m eval.run_eval --set golden --route boost   # 或 · or --route filter
+uv run --group eval python -m eval.run_eval --route boost --route-boost 0.1
+```
+
+**實驗 · Experiments:** `golden route filter 0.1.27`、`golden route boost 0.1.27`、`notes route filter 0.1.27`、`notes route boost 0.1.27`（Phoenix）。
+
+**下一步 · Next:** 路由器把「平台也有的技術名詞」標成 `platform` 是主要誤差，可以在 prompt 裡加反例，或改成只在路由信心高（例如兩次取樣一致）時加分；cross-encoder reranker 可以拉回 `boost` 的來源精確度。
+Most router errors label general tech terms the platform also uses as `platform`: add counter-examples to the prompt, or boost only when the router is confident (for example two samples agree). A cross-encoder reranker could recover `boost`'s source precision.
 
 ## 建置與部署 · Build and deploy
 

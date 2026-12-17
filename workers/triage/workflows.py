@@ -16,7 +16,7 @@ from temporalio.exceptions import ActivityError
 with workflow.unsafe.imports_passed_through():
     from rag.models import Retrieval
 
-    from . import ACT_QUEUE, RAG_QUEUE, READ_QUEUE
+    from . import ACT_QUEUE, NOTIFY_QUEUE, RAG_QUEUE, READ_QUEUE
     from .models import (Approval, Diagnosis, PolicyDecision, RemediationResult, Runbook, TriageContext,
                          TriageInput, TriageResult, Verification)
     from .policy import check_policy, enforce_diagnosis
@@ -25,6 +25,9 @@ with workflow.unsafe.imports_passed_through():
 RUNBOOK_MIN_SCORE = 0.45
 _READ = dict(task_queue=READ_QUEUE, start_to_close_timeout=timedelta(minutes=2),
              retry_policy=RetryPolicy(maximum_attempts=3))
+# Slack is a convenience, never a dependency: a missing or failing notifier times out quietly.
+_NOTIFY = dict(task_queue=NOTIFY_QUEUE, schedule_to_close_timeout=timedelta(minutes=2),
+               retry_policy=RetryPolicy(maximum_attempts=3))
 
 
 @workflow.defn
@@ -42,6 +45,8 @@ class TriageWorkflow:
         self.resolved = False
         self.timeline: list[str] = []
         self.report = ""
+        self.outcome = ""
+        self.card = None          # handle of the activity that posts the Slack card
 
     def _log(self, msg: str) -> None:
         self.timeline.append(f"{workflow.now().strftime('%H:%M:%S')} {msg}")
@@ -74,10 +79,26 @@ class TriageWorkflow:
             "verification": asdict(self.verification) if self.verification else None,
             "timeline": self.timeline,
             "report": self.report,
+            "outcome": self.outcome,
         }
 
     @workflow.run
     async def run(self, inp: TriageInput) -> TriageResult:
+        result = await self._run(inp)
+        if self.card is not None:
+            await self._update_card()
+        return result
+
+    async def _update_card(self) -> None:
+        """Replace the Slack card with the outcome. Runs after the report, so it changes nothing."""
+        wid = workflow.info().workflow_id
+        try:
+            ts = await self.card
+            await workflow.execute_activity("notify", args=[wid, self.status(), ts], result_type=str, **_NOTIFY)
+        except ActivityError:
+            self.timeline.append(f"{workflow.now().strftime('%H:%M:%S')} Slack card not posted or not updated")
+
+    async def _run(self, inp: TriageInput) -> TriageResult:
         self.inp = inp
         alert = inp.alert
         self._log(f"{alert.name} fired (since {alert.starts_at})")
@@ -109,6 +130,9 @@ class TriageWorkflow:
 
         self.state = "awaiting_approval"
         self._log(f"waiting for approval of {self.diag.action}")
+        if inp.notify:   # not awaited: approval never waits for Slack
+            self.card = workflow.start_activity("notify", args=[workflow.info().workflow_id, self.status(), ""],
+                                                result_type=str, **_NOTIFY)
         try:
             await workflow.wait_condition(lambda: self.approval is not None or self.resolved,
                                           timeout=timedelta(seconds=inp.approval_timeout_s))
@@ -152,6 +176,7 @@ class TriageWorkflow:
 
     def _finish(self, outcome: str, why: str) -> TriageResult:
         self.state = "done"
+        self.outcome = outcome
         self._log(f"outcome {outcome}" + (f": {why}" if why else ""))
         workflow.metric_meter().create_counter("triage_runs_total", "Triage runs by outcome").add(1, {"outcome": outcome})
         self.report = render(workflow.info().workflow_id, outcome, self.inp.alert, self.ctx, self.runbooks,

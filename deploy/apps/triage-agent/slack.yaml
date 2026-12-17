@@ -1,0 +1,73 @@
+# Slack ChatOps bot for the triage agent (workers/triage/slack.py, docs/chatops.md).
+# A Temporal worker on "triage-notify" (posts and updates approval cards) plus a Socket Mode
+# client (Approve / Reject buttons -> approve signal; /triage lists runs). It is the only Pod
+# with the Slack tokens, it has no Kubernetes API token and no LiteLLM key, and it may leave the
+# cluster only to *.slack.com (netpol-apps.yaml, triage-slack-egress).
+# replicas: 0 until the Slack app exists and scripts/slack-tokens.sh has sealed its tokens;
+# then set replicas: 1 here and TRIAGE_NOTIFY=slack on triage-api (api.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: triage-slack
+  namespace: apps
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: triage-slack
+  namespace: apps
+  labels: {app.kubernetes.io/name: triage-slack, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}          # one Socket Mode connection at a time
+  selector:
+    matchLabels: {app.kubernetes.io/name: triage-slack}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: triage-slack
+        aiops/role: temporal-client          # Temporal + OTel; Slack egress added by its own policy
+    spec:
+      serviceAccountName: triage-slack
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bot
+          image: aiops/rag-worker:0.1.23
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "triage.slack"]
+          env:
+            - {name: TRIAGE_URL, value: "https://triage.aiops.localhost"}
+            - {name: SLACK_APPROVE_ACTIONS, value: "restart_deployment,delete_pod"}
+            - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_CLIENT_KEY_PATH, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
+            - {name: OTEL_SERVICE_NAME, value: triage-slack}
+          envFrom:
+            # SLACK_BOT_TOKEN, SLACK_APP_TOKEN, SLACK_CHANNEL, SLACK_APPROVERS, SLACK_TEAM_ID.
+            # Channel and user ids are sealed too, so the public repo names no workspace.
+            - secretRef: {name: triage-slack}
+            - secretRef: {name: temporal-payload-keys}   # the status query's payloads are encrypted
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: temporal-tls
+          secret: {secretName: triage-slack-temporal-client-tls, defaultMode: 0440}

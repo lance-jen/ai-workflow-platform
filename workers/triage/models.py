@@ -102,6 +102,7 @@ class TriageInput:
     approval_timeout_s: int = 4 * 3600
     verify_delay_s: int = 300
     use_llm: bool = True       # False: evidence-only report (milestone M1, and tests)
+    notify: bool = False       # post an approval card to Slack (TRIAGE_NOTIFY=slack on triage-api)
 
 
 @dataclass

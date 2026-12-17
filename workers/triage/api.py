@@ -107,6 +107,7 @@ class Backend(Protocol):
 @dataclass
 class TemporalBackend:
     client: object
+    notify: bool = False      # TRIAGE_NOTIFY=slack: the workflow posts an approval card to Slack
 
     async def start(self, alert: Alert) -> str:
         from temporalio.common import WorkflowIDReusePolicy
@@ -114,7 +115,7 @@ class TemporalBackend:
         wid = workflow_id(alert.fingerprint, alert.starts_at)
         try:
             await self.client.start_workflow(
-                "TriageWorkflow", TriageInput(alert), id=wid, task_queue=READ_QUEUE,
+                "TriageWorkflow", TriageInput(alert, notify=self.notify), id=wid, task_queue=READ_QUEUE,
                 id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE)
             return "started"
         except WorkflowAlreadyStartedError:
@@ -306,7 +307,8 @@ def main() -> None:
         tls=tls_config(default_dir=None) or False,
         data_converter=data_converter(codec_from_env(local_file=None)),
     ), loop).result(60)
-    backend = TemporalBackend(client)
+    backend = TemporalBackend(client, notify=os.environ.get("TRIAGE_NOTIFY", "") == "slack")
+    log.info("slack cards: %s", "on" if backend.notify else "off")
     ui = ThreadingHTTPServer(("0.0.0.0", 8090), make_handler(backend, loop, approvers_dir=approvers_dir, role="ui"))
     threading.Thread(target=ui.serve_forever, daemon=True).start()
     log.info("triage api: webhook :8080, ui :8090")

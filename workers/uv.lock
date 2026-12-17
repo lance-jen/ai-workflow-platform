@@ -22,6 +22,7 @@ dependencies = [
     { name = "opentelemetry-sdk" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary", "pool"] },
+    { name = "slack-sdk" },
     { name = "temporalio", extra = ["opentelemetry"] },
 ]
 
@@ -46,6 +47,7 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = "==1.46.1" },
     { name = "pgvector", specifier = "==0.5.1" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.10" },
+    { name = "slack-sdk", specifier = "==3.52.0" },
     { name = "temporalio", extras = ["opentelemetry"], specifier = "==1.38.0" },
 ]
 
@@ -1273,6 +1275,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179abd6d00ebd70bff6273f37fb3e0cc209f48b39d00cbf/requests-2.34.2.tar.gz", hash = "sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed", size = 142856, upload-time = "2026-05-14T19:25:27.735Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075, upload-time = "2026-05-14T19:25:26.443Z" },
+]
+
+[[package]]
+name = "slack-sdk"
+version = "3.52.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8a/b4/38d2374cc5f2a9d87cfb86d4b6d02b2a2686a72c2bd6407b31c5ac931d98/slack_sdk-3.52.0.tar.gz", hash = "sha256:f6d4df0ede8c8ca53369d61873d15ef3657baec303745cf8ff29eb5f539903ab", size = 313429, upload-time = "2026-12-16T07:29:00.705Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/75/cff9313c015ab73d0b322662423319016f95e4300677033c1202327a04cf/slack_sdk-3.52.0-py3-none-any.whl", hash = "sha256:acd7f2aaeb0212b274497a0b95a80ff2669464b628ede6304a5c9c2e3dfe3847", size = 371874, upload-time = "2026-12-16T07:28:59.084Z" },
 ]
 
 [[package]]

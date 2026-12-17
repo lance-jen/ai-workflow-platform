@@ -212,6 +212,15 @@ block apps probe-act http://litellm.ai-platform.svc:4000/health/liveliness "tria
 reach apps probe-read http://litellm.ai-platform.svc:4000/health/liveliness "triage: read worker reaches LiteLLM"
 reach apps probe-read http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "triage: read worker reaches Prometheus"
 block apps probe-act http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "triage: act worker cannot query Prometheus"
+# Slack ChatOps bot: Slack by FQDN, nothing else outside Temporal/OTel.
+$K -n apps delete pod probe-slack --ignore-not-found --now >/dev/null 2>&1
+pod probe-slack apps $IMG '{"aiops/role": "temporal-client", "app.kubernetes.io/name": "triage-slack"}' false yes | $K apply -f - >/dev/null
+$K -n apps wait --for=condition=Ready pod/probe-slack --timeout=120s >/dev/null
+reach apps probe-slack https://slack.com/api/api.test "slack: bot reaches the Slack API by FQDN"
+block apps probe-slack https://github.com "slack: bot cannot reach other sites"
+block apps probe-slack http://litellm.ai-platform.svc:4000/health/liveliness "slack: bot cannot reach LiteLLM"
+block apps probe-slack http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "slack: bot cannot query Prometheus"
+$K -n apps delete pod probe-slack --now >/dev/null 2>&1
 if $K -n apps get deploy triage-api >/dev/null 2>&1; then
   AM=alertmanager-kube-prometheus-stack-alertmanager-0
   # Retried: the Alertmanager image's busybox wget sometimes segfaults (exit 139) on its own.

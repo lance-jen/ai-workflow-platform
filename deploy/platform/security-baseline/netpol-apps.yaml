@@ -199,3 +199,33 @@ spec:
       toPorts:
         - ports:
             - { port: "8090", protocol: TCP }
+---
+# Slack ChatOps bot: besides Temporal and OTel (role temporal-client), only Slack, by FQDN.
+# Socket Mode is an outbound WebSocket (wss-primary.slack.com); the Web API is slack.com/api.
+# The DNS rule lets Cilium's DNS proxy learn which IPs those names resolve to.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: triage-slack-egress
+  namespace: apps
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: triage-slack
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - { port: "53", protocol: ANY }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: slack.com
+        - matchPattern: "*.slack.com"
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }

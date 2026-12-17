@@ -130,6 +130,19 @@ spec:
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }
 ---
+# Slack ChatOps bot (deploy/apps/triage-agent/slack.yaml): notify worker + approve signals.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: triage-slack-temporal-client
+  namespace: apps
+spec:
+  secretName: triage-slack-temporal-client-tls
+  commonName: triage-slack
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
 # The CLI, ingest and eval scripts on this Mac. scripts/temporal-client-cert.sh copies it to
 # ~/.config/aiops-ca/temporal/ (mode 600).
 apiVersion: cert-manager.io/v1

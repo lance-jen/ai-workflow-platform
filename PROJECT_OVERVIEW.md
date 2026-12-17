@@ -59,6 +59,32 @@
 
 ## 3. High-Level 系統架構圖 · High-level architecture
 
+### 3.1 一張圖看懂 · At a glance
+
+```mermaid
+flowchart LR
+  U["使用者<br/>User"] --> D["Dify<br/>聊天介面"]
+  D --> R["RAG 服務<br/>查文件・附出處"]
+  R --> T["Temporal<br/>排程與重試"]
+  T --> L["LiteLLM<br/>金鑰與預算"]
+  L --> O["Mac mini<br/>本地模型"]
+
+  M["Prometheus<br/>監控"] --> A["Alertmanager<br/>告警"]
+  A --> G["分流 agent<br/>蒐證・提建議"]
+  G --> H["人工核准"]
+  H --> F["修復並驗證"]
+
+  OBS["Grafana・Tempo・Loki・Phoenix<br/>可觀測"]
+```
+
+| 中文 | English |
+|---|---|
+| **上排：問答。** 使用者在 Dify 提問，RAG 服務到 Postgres（向量資料庫）找相關文件，Temporal 負責把「找文件 → 問模型」穩定跑完（失敗就重試），LiteLLM 管理金鑰與花費，最後由 Mac mini 上的本地模型產生有出處的答案。 | **Top row: Q&A.** A user asks in Dify, the RAG service finds matching documents in Postgres (vector store), Temporal runs "search → ask the model" reliably (retrying on failure), LiteLLM controls keys and spend, and the local model on the Mac mini writes an answer with citations. |
+| **下排：自動修復。** 監控發現異常 → 告警 → agent 收集證據、查 runbook、提出一個修復建議（同樣經過 Temporal 和 LiteLLM）→ 人按核准 → 系統執行並在 5 分鐘後確認問題解除。 | **Bottom row: self-healing.** Monitoring spots a problem → alert → the agent gathers evidence, checks runbooks and proposes one fix (also through Temporal and LiteLLM) → a human approves → the platform applies it and confirms 5 minutes later that it is resolved. |
+| **旁邊：可觀測。** 每一步的 log、trace 和指標都看得到。全部跑在一台筆電的 Kubernetes（kind）上，用 Argo CD 從 Git 部署。 | **Side: observability.** Logs, traces and metrics for every step. Everything runs on Kubernetes (kind) on one laptop, deployed from Git by Argo CD. |
+
+### 3.2 詳細架構 · Detailed architecture
+
 ```mermaid
 flowchart TB
   subgraph Mac["筆電 · Laptop (macOS)"]

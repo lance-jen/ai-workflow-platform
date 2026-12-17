@@ -1,7 +1,7 @@
 # PROJECT_OVERVIEW · ai-workflow-platform
 
-> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.25`）。路徑皆相對於 repo 根目錄。
-> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.25`). Paths are relative to the repo root.
+> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.26`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.26`). Paths are relative to the repo root.
 
 ---
 
@@ -25,7 +25,7 @@
 |---|---|---|---|---|
 | RAG worker | `workers/rag/worker.py`, `workflows.py`, `activities.py` | `python -m rag.worker`（Dockerfile `ENTRYPOINT`） | Task queue `rag`：`IngestDocumentWorkflow`、`AskWorkflow`、`PruneDocumentsWorkflow`、`BackfillLexicalWorkflow` · task queue `rag` with the four workflows | temporalio 1.38、openai SDK 3.66 → LiteLLM、psycopg 3 pool（max 4）、pgvector（HNSW cosine）+ GIN lexical index |
 | 文件切塊與篩選 · Chunking and selection | `workers/rag/chunking.py`, `selection.py`, `lexical.py`, `rerank.py`, `rewrite.py` | — | 依標題切塊（`MAX_CHARS=1200`）；只收 git 追蹤的 `*.md`、≤ 400 KB、`.ragignore`、憑證格式掃描；BM25/RRF、查詢改寫 · heading-aware chunks; git-tracked `*.md` only, ≤ 400 KB, `.ragignore`, credential scan; BM25/RRF, query rewrite | 純 Python · plain Python |
-| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask` 與 OpenAI 相容的 `GET /v1/models`、`POST /v1/chat/completions`（模型 `notes-rag`，支援 SSE 串流；Bearer `RAG_API_TOKEN`）→ 每個問題啟動一個 `AskWorkflow` · `POST /v1/ask` plus OpenAI-compatible `/v1/models` and `/v1/chat/completions` (model `notes-rag`, SSE streaming); each question starts one `AskWorkflow` | `http.server.ThreadingHTTPServer`、OTel server span |
+| RAG HTTP API | `workers/rag/api.py` | `python -m rag.api`（:8082） | `POST /v1/ask` 與 OpenAI 相容的 `GET /v1/models`、`POST /v1/chat/completions`（每個模型是一個知識庫：`notes-rag` 全索引、`handbook-rag` 公司規範、`platform-rag` 平台文件與 runbook；支援 SSE 串流；Bearer `RAG_API_TOKEN`）→ 每個問題啟動一個 `AskWorkflow`，帶著該知識庫的 `scope` · `POST /v1/ask` plus OpenAI-compatible `/v1/models` and `/v1/chat/completions` (one model per knowledge base: `notes-rag` whole index, `handbook-rag` company handbook, `platform-rag` platform docs and runbooks; SSE streaming); each question starts one `AskWorkflow` with that knowledge base's `scope` | `http.server.ThreadingHTTPServer`、OTel server span |
 | RAG CLI | `workers/rag/cli.py` | `python -m rag.cli ingest\|ask\|backfill-lexical` | 從筆電經 Gateway（mTLS passthrough）連 Temporal · connects to Temporal through the Gateway | argparse、temporalio client |
 | Codec server | `workers/rag/codec_server.py`, `codec.py` | `python -m rag.codec_server`（:8081） | Temporal UI 解密 payload；CORS 只允許 `CODEC_ALLOWED_ORIGIN` · decrypts payloads for the Temporal UI | `cryptography` AES-GCM |
 | Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
@@ -34,7 +34,8 @@
 | Ops MCP server | `workers/ops/mcp_server.py` | `python -m ops.mcp_server`（:8085 `/mcp`） | MCP 工具：唯讀查詢（Pod、log、PromQL、RAG、分流紀錄、主機健康）與需核准的請求（啟動 `TriageWorkflow` + `OpsRequest`）；每個 client 一把 token · read tools and approval-gated requests; token per client | MCP SDK 2.3（streamable HTTP）、ServiceAccount `ops-mcp`（只讀 apps） |
 | Ansible worker | `workers/ops/ansible.py`, `playbooks/` | `python -m ops.ansible`（queue `ops-ansible`） | 白名單 playbook：`ollama-health`（唯讀）、`ollama-restart`（核准後）· allow-listed playbooks on the Ollama host | ansible-core 2.21、SSH（固定主機金鑰，只能連 Mac mini:22） |
 | Demo 應用 · Demo app | `workers/demo/shop_api.py` | `python -m demo.shop_api`（:8080、metrics :9090） | 故障注入目標：`stuck`、`errors`、`crash`、`oom` · fault-injection target | `http.server` |
-| RAG 評估 · RAG eval | `workers/eval/run_eval.py`, `questions.yaml` | `uv run --group eval python -m eval.run_eval` | 43 題，code evaluators，結果記到 Phoenix · 43 questions, code evaluators, logged to Phoenix | arize-phoenix-client |
+| RAG 評估 · RAG eval | `workers/eval/run_eval.py`, `questions.yaml`, `golden.yaml` | `uv run --group eval python -m eval.run_eval [--set golden --scope kb]` | 學習筆記 43 題；golden set 53 題（公司規範 + 平台文件，人工標註來源與必要事實，`fact_recall`、`mrr`）；code evaluators，結果記到 Phoenix · 43 study-notes questions; a 53-question golden set (handbook + platform docs, hand-labelled sources and required facts, `fact_recall`, `mrr`); code evaluators, logged to Phoenix | arize-phoenix-client |
+| 知識庫文件 · Knowledge-base documents | `corpus/handbook/`, `docs/` | `python -m rag.cli ingest <dir> --prefix handbook\|platform-docs` | 虛構公司 Ridgehawk Cloud 的工程規範 9 份（模擬用）與平台文件（含使用手冊 `docs/user-guide.md`）· nine policies of the fictional company Ridgehawk Cloud (for simulation) and the platform docs (including the user guide `docs/user-guide.md`) | — |
 
 ### 2.2 平台元件 · Platform components（`deploy/platform/*`，Argo CD 依 sync-wave 部署 · deployed by sync wave）
 
@@ -46,7 +47,7 @@
 | 2 | database（CNPG `temporal-pg`，1 instance）、Loki 7.7.0、OTel Collector 0.184.3、Phoenix 14.0.3、Tempo 1.24.4 | — | Postgres（temporal、rag、litellm、openwebui DB）、logs、OTLP 管線（PII 遮罩、spanmetrics、servicegraph）、LLM traces、分散式 traces |
 | 3 | Temporal 1.9.0（chart）、Alloy 1.16.0、dashboards、slo | — | Workflow 引擎、log 收集、Grafana dashboards、SLO PrometheusRule |
 | 4 | LiteLLM 1.110.4、rag-worker、shop-api、triage-agent | — | LLM gateway（virtual keys、預算、成本）、應用 workloads |
-| 5 | Open WebUI | v0.14.0-slim | 聊天前端：一般聊天走 LiteLLM，`notes-rag` 經 `rag-api` OpenAI 相容 API；Postgres `openwebui`（pgvector）· chat front end: LiteLLM for chat, `notes-rag` through rag-api's OpenAI-compatible API; Postgres `openwebui` (pgvector) |
+| 5 | Open WebUI | v0.14.0-slim | 聊天前端：一般聊天走 LiteLLM，`notes-rag`、`handbook-rag`、`platform-rag` 經 `rag-api` OpenAI 相容 API；Postgres `openwebui`（pgvector）· chat front end: LiteLLM for chat, `notes-rag`, `handbook-rag` and `platform-rag` through rag-api's OpenAI-compatible API; Postgres `openwebui` (pgvector) |
 | 外部 · external | Ollama on Mac mini（qwen3:8b、bge-m3） | — | 推論；經 SSH tunnel + ExternalName Service 接入 · inference via SSH tunnel + ExternalName |
 
 ### 2.3 建置與 CI · Build and CI
@@ -155,7 +156,7 @@ flowchart TB
   user --> edge --> gw
   gw --> owui & tui & codec & tapi & graf & litellm
   gw -- "mTLS passthrough" --> tfe
-  owui -- "notes-rag (OpenAI API)" --> ragapi
+  owui -- "notes-rag / handbook-rag / platform-rag (OpenAI API)" --> ragapi
   owui -- "chat (own key)" --> litellm
   owui -- "users · chats" --> pg
   ragapi -- "StartWorkflow" --> tfe
@@ -199,7 +200,7 @@ flowchart TB
 
 | 路徑 · Path | 中文 | English |
 |---|---|---|
-| **A. 問答 · Ask** | Open WebUI（模型 `notes-rag`）→ `rag-api` `/v1/chat/completions` 驗 Bearer → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Open WebUI (model `notes-rag`) → `rag-api` `/v1/chat/completions` checks the bearer → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
+| **A. 問答 · Ask** | Open WebUI（選知識庫模型 `notes-rag` / `handbook-rag` / `platform-rag`）→ `rag-api` `/v1/chat/completions` 驗 Bearer、把模型對應成 `scope` → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW，只搜 `scope` 內的路徑；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Open WebUI (pick a knowledge-base model: `notes-rag` / `handbook-rag` / `platform-rag`) → `rag-api` `/v1/chat/completions` checks the bearer and maps the model to a `scope` → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW, only paths inside `scope`; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
 | **B. 匯入 · Ingest** | `rag.cli ingest <dir> --prefix X`：篩選 git 追蹤的 Markdown → 每份文件一個 `IngestDocumentWorkflow`（workflow id 由路徑雜湊，同檔併發自動去重）→ 切塊、embedding（批次 16）、寫入 `documents`/`chunks` → `PruneDocumentsWorkflow` 移除已不在選集中的文件。 | `rag.cli ingest <dir> --prefix X`: select git-tracked Markdown → one `IngestDocumentWorkflow` per file (id hashed from the path, so concurrent ingests dedupe) → chunk, embed (batches of 16), write `documents`/`chunks` → `PruneDocumentsWorkflow` removes files that left the selection. |
 | **C. 告警分流 · Triage** | Prometheus 規則（`aiops_triage="true"`）→ Alertmanager webhook → `triage-api` 以 `triage-<fingerprint>-<startsAt>` 啟動 workflow（REJECT_DUPLICATE）→ read worker：`gather_context`（≤ 12k 字、遮罩）→ 跨 queue 呼叫 rag 的 `retrieve` 查 runbook → `diagnose`（JSON、只能選 enum 動作）→ `enforce_diagnosis` + `check_policy`（只限 `apps`、保護清單、設定類需 PR、1 小時冷卻）→ 等待核准 signal（逾時 4h）→ act worker `remediate` → 5 分鐘後 `verify` → 報告。 | Prometheus rule (`aiops_triage="true"`) → Alertmanager webhook → `triage-api` starts the workflow as `triage-<fingerprint>-<startsAt>` (REJECT_DUPLICATE) → read worker: `gather_context` (≤ 12k chars, redacted) → cross-queue `retrieve` on `rag` for runbooks → `diagnose` (JSON, enum action only) → `enforce_diagnosis` + `check_policy` (`apps` only, protected list, config actions need a PR, 1 h cooldown) → approval signal (4 h timeout) → act worker `remediate` → `verify` after 5 min → report. |
 | **E. 對話式維運 · ChatOps / MCP** | OpenCode（agent `ops`，只開放 MCP 工具、`codemode: false`）→ `mcp.aiops.localhost` Bearer token 對應 client 名稱 → `ops-mcp`：唯讀工具直接查 K8s API（只限 `apps`）、Prometheus、RAG、分流紀錄；`host_health` 跑 `OpsCheckWorkflow` → Ansible worker 唯讀 playbook。`request_*` 工具以 `ops-<client>-<id>` 啟動 `TriageWorkflow`（`OpsRequest`：跳過 LLM，policy、核准、執行、驗證照走）→ 網頁或 Slack 卡片核准 → act worker 或 Ansible（`ollama-restart`）→ 60 s 後驗證。 | OpenCode (agent `ops`, MCP tools only, `codemode: false`) → `mcp.aiops.localhost`, Bearer token mapped to a client name → `ops-mcp`: read tools query the K8s API (`apps` only), Prometheus, RAG and triage runs; `host_health` runs `OpsCheckWorkflow` → read-only Ansible playbook. `request_*` tools start `TriageWorkflow` as `ops-<client>-<id>` (`OpsRequest`: skips the LLM; policy, approval, act and verify still run) → approval on the web page or a Slack card → act worker or Ansible (`ollama-restart`) → verify after 60 s. |
@@ -213,7 +214,7 @@ flowchart TB
 
 | 中文 | English |
 |---|---|
-| 內部知識庫問答（Markdown 筆記、runbook、ADR），要求有出處、寧可拒答也不臆測。 | Internal knowledge-base Q&A (Markdown notes, runbooks, ADRs) where citations are required and refusing beats guessing. |
+| 內部知識庫問答（Markdown 筆記、公司規範、runbook、ADR），要求有出處、寧可拒答也不臆測；每個部門或用途一個知識庫，互不干擾。 | Internal knowledge-base Q&A (Markdown notes, company policies, runbooks, ADRs) where citations are required and refusing beats guessing; one knowledge base per team or purpose, so they do not crowd each other out. |
 | 長時間、會失敗、需要人介入的 AI 流程（核准、逾時、重試、稽核紀錄）。 | Long-running, failure-prone AI flows that need a human step (approval, timeouts, retries, audit trail). |
 | 資料不能出內網的環境：推論在自有機器，LLM 流量全經 LiteLLM 計量與限額。 | Environments where data must stay on-prem: inference on owned hardware, all LLM traffic metered and capped by LiteLLM. |
 | 作為企業 AI 平台 / SRE 自動化的參考架構與 PoC。 | A reference architecture and PoC for an enterprise AI platform or SRE automation. |
@@ -223,9 +224,9 @@ flowchart TB
 | 面向 · Area | 中文 | English |
 |---|---|---|
 | 併發 · Concurrency | 推論只有一台 Mac mini（Ollama 序列處理）；`rag-worker` `max_concurrent_activities=4`、triage read 2、act 1；單次問答 20–40 s。`rag-api`/`triage-api` 用 `ThreadingHTTPServer`、同步等待結果（逾時 300 s）。所有 Deployment `replicas: 1`。 | One inference node (Ollama serialises requests); `rag-worker` `max_concurrent_activities=4`, triage read 2, act 1; one answer takes 20–40 s. `rag-api`/`triage-api` use `ThreadingHTTPServer` and block until the result (300 s timeout). Every Deployment has `replicas: 1`. |
-| 資料量 · Data volume | 單一 CNPG instance（無 replica），曾在 etcd fsync 卡頓時失去 lease 導致 Temporal 中斷約 5 分鐘。實測語料約 600 份文件 / 15.2k chunks，首次匯入約 31 分鐘。Prometheus 保留 2d/4 GB，Loki、Tempo 72h。 | Single CNPG instance (no replica); it lost its lease during an etcd fsync stall and Temporal was down ~5 min. Tested corpus ~600 docs / 15.2k chunks, first ingest ~31 min. Prometheus keeps 2 d / 4 GB, Loki and Tempo 72 h. |
+| 資料量 · Data volume | 單一 CNPG instance（無 replica），曾在 etcd fsync 卡頓時失去 lease 導致 Temporal 中斷約 5 分鐘。實測語料約 630 份文件 / 15.5k chunks（筆記 15,244、規範 59、平台文件 243、runbook 14），首次匯入約 31 分鐘。Prometheus 保留 2d/4 GB，Loki、Tempo 72h。 | Single CNPG instance (no replica); it lost its lease during an etcd fsync stall and Temporal was down ~5 min. Tested corpus ~630 docs / 15.5k chunks (notes 15,244, handbook 59, platform docs 243, runbooks 14), first ingest ~31 min. Prometheus keeps 2 d / 4 GB, Loki and Tempo 72 h. |
 | 模型 · Model | qwen3-8b 遇到模糊 log 會偏向升級或誤判（triage 決策需要 runbook 的 Decide 表輔助）；embedding 維度固定 1024（換模型需重建索引）。 | qwen3-8b escalates or misreads ambiguous logs (triage relies on runbook Decide tables); embedding dimension is fixed at 1024 (a model change means reindexing). |
-| 安全 · Security | 核准人身分來自個人金鑰（Secret `triage-approvers`），但仍是共享祕密而非 SSO；沒有 MFA。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。本機 CA 未進 keychain，Chrome 會擋 codec server。 | The approver identity comes from a personal key (Secret `triage-approvers`), but it is still a shared secret, not SSO, and there is no MFA. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). The local CA is not in the keychain, so Chrome blocks the codec server. |
+| 安全 · Security | 核准人身分來自個人金鑰（Secret `triage-approvers`），但仍是共享祕密而非 SSO；沒有 MFA。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。本機 CA 只在這台 Mac 的 login keychain 受信任。 | The approver identity comes from a personal key (Secret `triage-approvers`), but it is still a shared secret, not SSO, and there is no MFA. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). The local CA is trusted only in this Mac's login keychain. |
 | 環境 · Environment | 單機 kind、無 LoadBalancer（`scripts/edge.sh` 只綁 127.0.0.1）；Docker VM 約 15.6 GiB，記憶體預算見 `docs/capacity.md`。 | Single-host kind, no LoadBalancer (`scripts/edge.sh` binds 127.0.0.1 only); Docker VM ~15.6 GiB, memory budget in `docs/capacity.md`. |
 
 ---
@@ -287,7 +288,7 @@ flowchart TB
 ```
 
 ```bash
-./scripts/build-workers.sh 0.1.25
+./scripts/build-workers.sh 0.1.26
 ```
 
 | 步驟 · Step | 中文 | English |
@@ -334,7 +335,16 @@ cd workers && uv run --frozen python -m rag.cli ingest ../docs/runbooks --prefix
 ```
 
 ```bash
+cd workers && uv run --frozen python -m rag.cli ingest ../corpus/handbook --prefix handbook
+cd workers && uv run --frozen python -m rag.cli ingest ../docs --prefix platform-docs   # docs/.ragignore 排除 runbooks/ · skips runbooks/
+```
+
+```bash
 cd workers && uv run --frozen python -m rag.cli ask "Deployment 可用副本不足時要先看什麼？" --top-k 6 --min-score 0.55
+```
+
+```bash
+cd workers && uv run --group eval python -m eval.run_eval --set golden --scope kb   # golden set，每題用自己的知識庫 · each question in its knowledge base
 ```
 
 叢集內 HTTP（`rag-api` 未經 Gateway 對外；Open WebUI 用的是 OpenAI 相容的 `/v1/chat/completions`）· In-cluster HTTP (`rag-api` is not exposed through the Gateway; Open WebUI uses the OpenAI-compatible `/v1/chat/completions`):
@@ -342,7 +352,7 @@ cd workers && uv run --frozen python -m rag.cli ask "Deployment 可用副本不�
 ```bash
 curl -s -X POST http://rag-api.apps.svc:8082/v1/ask \
   -H "Authorization: Bearer $RAG_API_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"question": "CKA 考試中 etcd 備份怎麼做？", "top_k": 6, "hybrid": false, "rewrite": true}'
+  -d '{"question": "SEV1 事故要多久內指派 Incident Commander？", "model": "handbook-rag", "top_k": 6}'
 ```
 
 | 欄位 · Field | 規則 · Rule |
@@ -384,7 +394,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-2026-12-17 處理狀態（目前 image 0.1.25）· Status on 2026-12-17 (image now 0.1.25):
+2026-12-17 處理狀態（目前 image 0.1.26）· Status on 2026-12-17 (image now 0.1.26):
 
 | 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
 |---|---|---|---|---|
@@ -404,6 +414,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 | Triage 營運指標 · Triage metrics | MTTR、各 outcome 比例、等待核准時間；Grafana annotation 標出每次修復；報告寫入資料庫（目前只存在 Temporal，保留 30 天）。 | MTTR, outcome ratios, time waiting for approval; Grafana annotations per remediation; persist reports in a database (today only in Temporal, 30-day retention). |
 | SLO 實測 · Exercise the SLOs | 用 k6 打 `rag-api` 讓 burn-rate 告警真的觸發一次，並串到 triage。 | Drive `rag-api` with k6 until a burn-rate alert fires, and route it to triage. |
 | API 非同步化 · Async API | `rag-api` 同步等 workflow（最長 300 s）；改成 202 + workflow id 輪詢，或 streaming。 | `rag-api` blocks on the workflow (up to 300 s); return 202 + workflow id for polling, or stream. |
+| RAG golden set 與知識庫範圍 · RAG golden set and KB scope | ✅ 已完成（0.1.26）：公司規範 + 平台文件 53 題。只改 prompt 時正確率 0.81 → 0.79；加上知識庫範圍 0.96，來源精確度 0.30 → 0.79，事實命中 0.74 → 0.95；學習筆記題組不退步。下一步：自動判斷問題屬於哪個知識庫、cross-encoder reranker。 | ✅ Done (0.1.26): 53 handbook + platform-docs questions. Prompts alone took correctness 0.81 → 0.79; with knowledge-base scope 0.96, source precision 0.30 → 0.79, facts 0.74 → 0.95; the study-notes set did not regress. Next: route questions to a knowledge base automatically, cross-encoder reranker. |
 | 檢索快取 · Retrieval cache | 對熱門問題快取 embedding 與檢索結果（Redis 或 LiteLLM cache），減少對單一推論節點的壓力。 | Cache embeddings and retrieval results for frequent questions (Redis or LiteLLM cache) to relieve the single inference node. |
 | 指標保留 · Metric retention | Prometheus 2 天不足以算 30 天 SLO；加 Thanos/Mimir 或 remote-write。 | Two days of Prometheus is too short for a 30-day SLO; add Thanos/Mimir or remote-write. |
 

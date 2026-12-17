@@ -301,7 +301,7 @@ cd workers && uv run --group eval python -m eval.run_eval --dry-run 3
 |---|---|---|
 | pytest | 單元與 workflow 測試（Temporal time-skipping test server）。 | Unit and workflow tests (Temporal time-skipping test server). |
 | test-slo.sh | promtool 跑 SLO 規則單元測試（本機無 promtool 時用 `prom/prometheus` 容器）。 | promtool unit tests for the SLO rules (falls back to the `prom/prometheus` container). |
-| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-17：77 過 0 失敗，加入 Slack bot 出口與 Tempo 檢查後）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-17: 77 passed, 0 failed, after adding the Slack bot egress and Tempo checks). |
+| verify-security.sh | 對活的叢集跑 RBAC、NetworkPolicy、PSA、admission、mTLS 等檢查（2026-12-17：88 過 0 失敗，加入 MCP server 與 Ansible worker 檢查後）。 | Live-cluster checks for RBAC, NetworkPolicy, PSA, admission, mTLS (2026-12-17: 88 passed, 0 failed, after adding the MCP server and Ansible worker checks). |
 | run_eval | RAG 評估集，結果記到 Phoenix experiment。 | RAG eval set, logged as a Phoenix experiment. |
 
 ### 5.4 API / CLI 範例 · Examples

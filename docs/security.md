@@ -19,7 +19,7 @@ Defense in depth across four layers. Status: **done** = manifest in this repo an
 - **嘗試該被允許的操作。**
 - **最後檢查 audit log。**
 
-最近一次執行：77 通過，0 失敗（2026-12-17，加入 Slack ChatOps bot 之後）。
+最近一次執行：88 通過，0 失敗（2026-12-17，加入維運 MCP server 與 Ansible worker 之後）。
 
 Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be denied:**
@@ -37,7 +37,7 @@ Run `./scripts/verify-security.sh` to re-check the baseline. It:
 - **tries what should be allowed.**
 - **checks the audit log.**
 
-Last run: 77 passed, 0 failed (2026-12-17, after the Slack ChatOps bot was added).
+Last run: 88 passed, 0 failed (2026-12-17, after the ops MCP server and Ansible worker were added).
 
 ## 1. 叢集與網路 · Cluster and network (CKS / CKNE)
 

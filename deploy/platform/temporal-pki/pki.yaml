@@ -92,7 +92,7 @@ spec:
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }
 ---
-# The RAG HTTP API for Dify (deploy/apps/rag-worker/rag-api.yaml): a Temporal client only.
+# The RAG HTTP API for Open WebUI (deploy/apps/rag-worker/rag-api.yaml): a Temporal client only.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

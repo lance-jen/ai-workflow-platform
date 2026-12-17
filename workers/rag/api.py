@@ -1,20 +1,23 @@
-"""HTTP API in front of AskWorkflow, for Dify (docs/dify.md).
+"""HTTP API in front of AskWorkflow: the only door chat front ends have into the platform.
 
-Dify is the low-code front end and orchestration layer; this API is the only door it has into
-the platform. Each request starts one AskWorkflow on Temporal, so the answer keeps everything
-the CLI gets: retries, the refusal gate, citations, encrypted history.
+Each request starts one AskWorkflow on Temporal, so the answer keeps everything the CLI gets:
+retries, the refusal gate, citations, encrypted history, and one trace from the caller down.
 
   POST /v1/ask   Authorization: Bearer <RAG_API_TOKEN>
                  {"question": "...", "top_k": 6, "hybrid": false, "rewrite": true}
-                 or the same fields form-encoded (application/x-www-form-urlencoded), which
-                 is what a Dify HTTP Request node should send: Dify encodes form values,
-                 while a JSON template breaks on a question that contains a quote.
-                 ?format=markdown returns the answer and its sources as Markdown (for an
-                 Answer node that shows the body as is); the default is JSON.
+                 or the same fields form-encoded (application/x-www-form-urlencoded).
+                 ?format=markdown returns the answer and its sources as Markdown; default JSON.
+
+  OpenAI-compatible, for Open WebUI (deploy/platform/open-webui) and any OpenAI client:
+  GET  /v1/models             one model, "notes-rag"
+  POST /v1/chat/completions   the last user message is the question (single turn: retrieval
+                              does not use earlier turns); "stream": true gets Server-Sent
+                              Events with keep-alive comments while the workflow runs, then
+                              the whole answer in one chunk.
   GET  /healthz
 
-Reached only from Dify's SSRF proxy (NetworkPolicy + squid allow-list), and still needs the
-token: the network path is not the authorisation. Request bodies are never logged.
+Reached only from Open WebUI (NetworkPolicy), and still needs the token: the network path is
+not the authorisation. Request bodies are never logged.
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ import json
 import logging
 import os
 import threading
+import time
 import uuid
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,6 +47,8 @@ tracer = trace.get_tracer("rag.api")
 MAX_BODY = 16 * 1024
 MAX_QUESTION = 2000
 MAX_TOP_K = 12
+MODEL_ID = "notes-rag"
+KEEPALIVE = 10.0  # seconds between SSE comments while the workflow runs
 
 Ask = Callable[[AskInput], Awaitable[AskResult]]
 
@@ -77,6 +83,10 @@ def parse_request(body: bytes, content_type: str = "application/json") -> AskInp
             raise BadRequest("body is not JSON") from e
     if not isinstance(data, dict):
         raise BadRequest("body must be a JSON object")
+    return validate(data)
+
+
+def validate(data: dict) -> AskInput:
     q = data.get("question")
     if not isinstance(q, str) or not q.strip():
         raise BadRequest("question is required")
@@ -92,6 +102,49 @@ def parse_request(body: bytes, content_type: str = "application/json") -> AskInp
     if not isinstance(rewrite, bool):
         raise BadRequest("rewrite must be true or false")
     return AskInput(q.strip(), top_k=top_k, hybrid=hybrid, rewrite=rewrite)
+
+
+def _text(content) -> str:
+    """OpenAI message content: a string, or a list of parts of which only text parts count."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(p.get("text", "") for p in content
+                         if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
+    return ""
+
+
+def parse_chat(body: bytes) -> tuple[AskInput, bool]:
+    """An OpenAI chat request -> (question, stream). Only the last user message is used."""
+    try:
+        data = json.loads(body or b"{}")
+    except json.JSONDecodeError as e:
+        raise BadRequest("body is not JSON") from e
+    if not isinstance(data, dict):
+        raise BadRequest("body must be a JSON object")
+    if data.get("model", MODEL_ID) != MODEL_ID:
+        raise BadRequest(f"unknown model; this API serves {MODEL_ID!r} only")
+    messages = data.get("messages")
+    if not isinstance(messages, list):
+        raise BadRequest("messages must be a list")
+    users = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"]
+    if not users:
+        raise BadRequest("no user message")
+    return validate({"question": _text(users[-1].get("content"))}), data.get("stream") is True
+
+
+def completion(r: AskResult, cid: str, created: int) -> dict:
+    return {"id": cid, "object": "chat.completion", "created": created, "model": MODEL_ID,
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": to_markdown(r)}}],
+            "usage": {"prompt_tokens": r.input_tokens, "completion_tokens": r.output_tokens,
+                      "total_tokens": r.input_tokens + r.output_tokens}}
+
+
+def chunk(cid: str, created: int, delta: dict, finish: str | None = None) -> bytes:
+    body = {"id": cid, "object": "chat.completion.chunk", "created": created, "model": MODEL_ID,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+    return f"data: {json.dumps(body, ensure_ascii=False)}\n\n".encode()
 
 
 def to_markdown(r: AskResult) -> str:
@@ -135,47 +188,113 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
             return self._send(code, json.dumps({"error": msg}))
 
         def do_GET(self) -> None:
-            if urlsplit(self.path).path == "/healthz":
+            path = urlsplit(self.path).path
+            if path == "/healthz":
                 self._send(200, '{"status":"ok"}')
+            elif path == "/v1/models":
+                if not authorized(self.headers.get("Authorization"), token):
+                    self._error(401, "missing or wrong bearer token")
+                    return
+                self._send(200, json.dumps({"object": "list", "data": [
+                    {"id": MODEL_ID, "object": "model", "created": 0, "owned_by": "aiops"}]}))
             else:
                 self._error(404, "not found")
 
         def do_POST(self) -> None:
             url = urlsplit(self.path)
-            if url.path != "/v1/ask":
+            route = {"/v1/ask": self._ask, "/v1/chat/completions": self._chat}.get(url.path)
+            if route is None:
                 self._error(404, "not found")
                 return
             # Continue the caller's trace when it sends W3C traceparent; start one otherwise.
             parent = propagate.extract({k.lower(): v for k, v in self.headers.items()})
             with tracer.start_as_current_span(
-                "POST /v1/ask", context=parent, kind=SpanKind.SERVER,
-                attributes={"http.request.method": "POST", "http.route": "/v1/ask"},
+                f"POST {url.path}", context=parent, kind=SpanKind.SERVER,
+                attributes={"http.request.method": "POST", "http.route": url.path},
             ) as span:
-                code = self._ask(url)
+                code = route(url)
                 span.set_attribute("http.response.status_code", code)
                 if code >= 500:
                     span.set_status(Status(StatusCode.ERROR))
 
-        def _ask(self, url) -> int:
+        def _body(self) -> bytes | int:
+            """The request body, or the status code of the error already sent."""
             if not authorized(self.headers.get("Authorization"), token):
                 return self._error(401, "missing or wrong bearer token")
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
                 return self._error(413, "body too large")
+            return self.rfile.read(length)
+
+        def _start(self, inp: AskInput):
+            return asyncio.run_coroutine_threadsafe(
+                _in_context(otel_context.get_current(), ask, inp), loop)
+
+        def _ask(self, url) -> int:
+            body = self._body()
+            if isinstance(body, int):
+                return body
             try:
-                inp = parse_request(self.rfile.read(length),
-                                    self.headers.get("Content-Type") or "application/json")
+                inp = parse_request(body, self.headers.get("Content-Type") or "application/json")
             except BadRequest as e:
                 return self._error(400, str(e))
             try:
-                r = asyncio.run_coroutine_threadsafe(
-                    _in_context(otel_context.get_current(), ask, inp), loop).result(timeout)
+                r = self._start(inp).result(timeout)
             except Exception as e:  # never echo the question or answer into logs
                 log.warning("ask failed: %s", type(e).__name__)
                 return self._error(502, f"workflow failed: {type(e).__name__}")
             if parse_qs(url.query).get("format") == ["markdown"]:
                 return self._send(200, to_markdown(r), "text/markdown")
             return self._send(200, json.dumps(asdict(r), ensure_ascii=False))
+
+        def _chat(self, url) -> int:
+            body = self._body()
+            if isinstance(body, int):
+                return body
+            try:
+                inp, stream = parse_chat(body)
+            except BadRequest as e:
+                return self._error(400, str(e))
+            cid, created = f"chatcmpl-{uuid.uuid4().hex}", int(time.time())
+            fut = self._start(inp)
+            if not stream:
+                try:
+                    r = fut.result(timeout)
+                except Exception as e:
+                    log.warning("chat failed: %s", type(e).__name__)
+                    return self._error(502, f"workflow failed: {type(e).__name__}")
+                return self._send(200, json.dumps(completion(r, cid, created), ensure_ascii=False))
+            # SSE over HTTP/1.0: no Content-Length, the connection closes after [DONE].
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            deadline, code = time.monotonic() + timeout, 200
+            try:
+                while True:
+                    try:
+                        r = fut.result(min(KEEPALIVE, max(0.0, deadline - time.monotonic())))
+                        text = to_markdown(r)
+                        break
+                    except TimeoutError:
+                        if time.monotonic() >= deadline:
+                            fut.cancel()
+                            raise
+                        self.wfile.write(b": keep-alive\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return 499  # the client went away; the workflow still finishes on its own
+            except Exception as e:
+                log.warning("chat failed: %s", type(e).__name__)
+                text, code = f"workflow failed: {type(e).__name__}", 502
+            try:
+                self.wfile.write(chunk(cid, created, {"role": "assistant", "content": text}))
+                self.wfile.write(chunk(cid, created, {}, "stop"))
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return 499
+            return code
 
         def log_message(self, fmt: str, *args) -> None:  # request line and status only
             log.info("%s %s %s", self.command, urlsplit(self.path).path, args[1] if len(args) > 1 else "")
@@ -188,7 +307,7 @@ def temporal_ask(client) -> Ask:
 
     async def ask(inp: AskInput) -> AskResult:
         return await client.execute_workflow(
-            AskWorkflow.run, inp, id=f"ask-dify-{uuid.uuid4()}", task_queue=TASK_QUEUE)
+            AskWorkflow.run, inp, id=f"ask-api-{uuid.uuid4()}", task_queue=TASK_QUEUE)
     return ask
 
 

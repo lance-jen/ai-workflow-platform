@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: open-webui
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"    # after Postgres, LiteLLM and the RAG API
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/lance-jen/ai-workflow-platform.git
+    targetRevision: main
+    path: deploy/platform/open-webui
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: open-webui
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

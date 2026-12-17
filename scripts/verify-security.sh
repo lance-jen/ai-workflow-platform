@@ -109,31 +109,26 @@ if $K -n apps get deploy rag-worker >/dev/null 2>&1; then
     ok "temporal: rag-worker connected with its client certificate"; else bad "temporal: rag-worker has not connected"; fi
 fi
 
-echo "--- dify isolation"
-if $K get ns dify >/dev/null 2>&1 && $K -n apps get deploy rag-api >/dev/null 2>&1; then
-  $K -n dify delete pod probe-plain probe-ssrf probe-plugin --ignore-not-found --now >/dev/null 2>&1
-  pod probe-plain dify $IMG '{}' false yes | $K apply -f - >/dev/null
-  pod probe-ssrf dify $IMG '{"component": "ssrf-proxy"}' false yes | $K apply -f - >/dev/null
-  pod probe-plugin dify $IMG '{"component": "plugin-daemon"}' false yes | $K apply -f - >/dev/null
-  $K -n dify wait --for=condition=Ready pod/probe-plain pod/probe-ssrf pod/probe-plugin --timeout=120s >/dev/null
+echo "--- open-webui isolation"
+if $K get ns open-webui >/dev/null 2>&1 && $K -n apps get deploy rag-api >/dev/null 2>&1; then
+  $K -n open-webui delete pod probe-plain probe-owui --ignore-not-found --now >/dev/null 2>&1
+  pod probe-plain open-webui $IMG '{}' false yes | $K apply -f - >/dev/null
+  pod probe-owui open-webui $IMG '{"app.kubernetes.io/name": "open-webui"}' false yes | $K apply -f - >/dev/null
+  $K -n open-webui wait --for=condition=Ready pod/probe-plain pod/probe-owui --timeout=120s >/dev/null
   RA=http://rag-api.apps.svc.cluster.local:8082
-  reach dify probe-ssrf  $RA/healthz            "dify: SSRF proxy reaches the RAG API"
-  block dify probe-plain $RA/healthz            "dify: other Dify pods cannot reach the RAG API directly"
-  block apps worker      $RA/healthz            "apps: workers cannot call the RAG API"
-  c=$($K -n dify exec probe-ssrf -- curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -d '{"question":"x"}' $RA/v1/ask 2>/dev/null || true)
-  [ "$c" = 401 ] && ok "dify: RAG API without bearer token gets 401" || bad "dify: RAG API without token (got ${c:-none})"
-  block dify probe-plain https://github.com     "dify: pods cannot reach the internet"
-  reach dify probe-plugin https://marketplace.dify.ai "dify: plugin daemon reaches the marketplace by FQDN"
-  block dify probe-plugin https://github.com    "dify: plugin daemon cannot reach other sites"
-  block dify probe-plain http://litellm.ai-platform.svc:4000/health/liveliness "dify: only the plugin daemon may call LiteLLM"
-  # squid allow-list: through the real SSRF proxy, the RAG API only.
-  px() { $K -n dify exec probe-plain -- curl -s -m 8 -o /dev/null -w '%{http_code}' -x http://dify-ssrf-proxy:3128 "$1" 2>/dev/null || true; }
-  c=$(px $RA/healthz); [ "$c" = 200 ] && ok "dify: SSRF proxy forwards to the RAG API (200)" || bad "dify: SSRF proxy to the RAG API (got ${c:-none})"
-  c=$(px http://litellm.ai-platform.svc:4000/health/liveliness); [ "$c" = 403 ] && ok "dify: SSRF proxy refuses other in-cluster services (403)" || bad "dify: SSRF proxy to LiteLLM (got ${c:-none})"
-  c=$(px http://example.com/); [ "$c" = 403 ] && ok "dify: SSRF proxy refuses the internet (403)" || bad "dify: SSRF proxy to example.com (got ${c:-none})"
-  $K -n dify delete pod probe-plain probe-ssrf probe-plugin --now >/dev/null 2>&1
+  reach open-webui probe-owui  $RA/healthz      "open-webui: Open WebUI reaches the RAG API"
+  block open-webui probe-plain $RA/healthz      "open-webui: other pods in the namespace cannot reach the RAG API"
+  block apps worker            $RA/healthz      "apps: workers cannot call the RAG API"
+  c=$(try open-webui probe-owui $RA/v1/models)
+  [ "$c" = 401 ] && ok "open-webui: RAG API without bearer token gets 401" || bad "open-webui: RAG API without token (got ${c:-none})"
+  reach open-webui probe-owui  http://litellm.ai-platform.svc:4000/health/liveliness "open-webui: Open WebUI reaches LiteLLM"
+  block open-webui probe-plain http://litellm.ai-platform.svc:4000/health/liveliness "open-webui: other pods cannot call LiteLLM"
+  block open-webui probe-owui  https://github.com "open-webui: Open WebUI cannot reach the internet"
+  block open-webui probe-owui  http://temporal-frontend.temporal.svc:7233 "open-webui: Open WebUI cannot reach Temporal directly"
+  block open-webui probe-owui  http://triage-api.apps.svc:8080/healthz "open-webui: Open WebUI cannot reach the triage API"
+  $K -n open-webui delete pod probe-plain probe-owui --now >/dev/null 2>&1
 else
-  echo "skip  dify checks (Dify or the RAG API is not deployed)"
+  echo "skip  open-webui checks (Open WebUI or the RAG API is not deployed)"
 fi
 
 echo "--- database isolation"

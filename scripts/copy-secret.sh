@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Copy one value of a cluster Secret to the macOS clipboard without printing it, for pasting
-# into a UI that has to hold its own copy (Dify's model provider key, the RAG API token).
+# into a login form or a UI (the Open WebUI admin password, an approver key).
 # Usage: scripts/copy-secret.sh <namespace> <secret> <key>
-#   e.g. scripts/copy-secret.sh apps rag-api-token RAG_API_TOKEN
-#        scripts/copy-secret.sh dify dify-litellm LITELLM_API_KEY
+#   e.g. scripts/copy-secret.sh open-webui open-webui-credentials WEBUI_ADMIN_PASSWORD
+#        scripts/copy-secret.sh apps triage-approvers oncall-1
 # The clipboard is cleared after 60 s.
 set -euo pipefail
 ns=${1:?namespace}; name=${2:?secret}; key=${3:?key}

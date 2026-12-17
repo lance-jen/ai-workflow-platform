@@ -1,5 +1,5 @@
 # LiteLLM is the only workload allowed to reach a model. It accepts calls only from Temporal
-# workers and Dify's plugin daemon, and may leave the cluster only to the Ollama host, by FQDN. Inside the cluster it may
+# workers and Open WebUI, and may leave the cluster only to the Ollama host, by FQDN. Inside the cluster it may
 # reach its Postgres database and the OTel Collector (traces, metrics).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -21,15 +21,14 @@ spec:
               aiops/role: temporal-worker
       ports:
         - { protocol: TCP, port: 4000 }
-    # Dify's model plugins (OpenAI-API-compatible provider) run inside its plugin daemon and
-    # call LiteLLM with Dify's own virtual key.
+    # Open WebUI calls LiteLLM with its own virtual key (budget, RPM).
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: dify
+              kubernetes.io/metadata.name: open-webui
           podSelector:
             matchLabels:
-              component: plugin-daemon
+              app.kubernetes.io/name: open-webui
       ports:
         - { protocol: TCP, port: 4000 }
 ---

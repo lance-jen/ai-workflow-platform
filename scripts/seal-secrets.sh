@@ -69,27 +69,28 @@ seal apps temporal-payload-keys "$out/apps-temporal-payload-keys.yaml" -- \
   generic temporal-payload-keys \
   --from-literal=TEMPORAL_PAYLOAD_KEYS="k$(date +%Y%m%d):$(openssl rand -base64 32)"
 
-# Dify (deploy/platform/dify): its database role, and every secret the chart would otherwise
-# render from values. The Redis password is also inside the Celery broker URL.
-dify_db_password=$(rand 32)
-dify_redis_password=$(rand 32)
-seal database dify-db-credentials "$out/database-dify-db-credentials.yaml" -- \
-  generic dify-db-credentials --type=kubernetes.io/basic-auth \
-  --from-literal=username=dify --from-literal=password="$dify_db_password"
-seal dify dify-credentials "$out/dify-dify-credentials.yaml" -- \
-  generic dify-credentials \
-  --from-literal=SECRET_KEY="$(rand 48)" \
-  --from-literal=DB_PASSWORD="$dify_db_password" \
-  --from-literal=REDIS_PASSWORD="$dify_redis_password" \
-  --from-literal=CELERY_BROKER_URL="redis://:$dify_redis_password@dify-redis-master:6379/1" \
-  --from-literal=SANDBOX_API_KEY="$(rand 40)" \
-  --from-literal=PLUGIN_DAEMON_KEY="$(rand 48)" \
-  --from-literal=PLUGIN_INNER_API_KEY="$(rand 48)"
-# Bearer token for the RAG API (workers/rag/api.py). Dify holds a copy as a secret environment
-# variable of its app: scripts/copy-secret.sh apps rag-api-token RAG_API_TOKEN puts it on the
-# clipboard for pasting, without printing it.
+# Open WebUI (deploy/platform/open-webui): its database role, session-signing key, the first
+# admin's password (scripts/copy-secret.sh open-webui open-webui-credentials WEBUI_ADMIN_PASSWORD),
+# and a copy of the RAG API bearer token. The two RAG token copies must match, so both are
+# re-made together.
+openwebui_db_password=$(rand 32)
+rag_api_token=$(rand 40)
+if [ ! -f "$out/apps-rag-api-token.yaml" ] || [ ! -f "$out/open-webui-open-webui-credentials.yaml" ] || [ "$force" = --force ]; then
+  rm -f "$out/apps-rag-api-token.yaml" "$out/open-webui-open-webui-credentials.yaml"
+fi
+seal database openwebui-db-credentials "$out/database-openwebui-db-credentials.yaml" -- \
+  generic openwebui-db-credentials --type=kubernetes.io/basic-auth \
+  --from-literal=username=openwebui --from-literal=password="$openwebui_db_password"
+seal open-webui open-webui-credentials "$out/open-webui-open-webui-credentials.yaml" -- \
+  generic open-webui-credentials \
+  --from-literal=DATABASE_URL="postgresql://openwebui:$openwebui_db_password@temporal-pg-rw.database.svc:5432/openwebui?sslmode=require" \
+  --from-literal=WEBUI_SECRET_KEY="$(rand 48)" \
+  --from-literal=WEBUI_ADMIN_PASSWORD="$(rand 24)" \
+  --from-literal=RAG_API_TOKEN="$rag_api_token"
+# Bearer token for the RAG API (workers/rag/api.py); Open WebUI holds the copy above.
 seal apps rag-api-token "$out/apps-rag-api-token.yaml" -- \
-  generic rag-api-token --from-literal=RAG_API_TOKEN="$(rand 40)"
+  generic rag-api-token --from-literal=RAG_API_TOKEN="$rag_api_token"
+unset rag_api_token
 # Alert-triage agent (workers/triage/api.py): Alertmanager authenticates its webhook with
 # TRIAGE_WEBHOOK_TOKEN (a copy lives in observability).
 triage_webhook_token=$(rand 40)
@@ -112,4 +113,4 @@ done
 seal apps triage-approvers "$out/apps-triage-approvers.yaml" -- generic triage-approvers "${approver_args[@]}"
 unset approver_args
 unset triage_webhook_token
-unset db_password litellm_db_password rag_db_password dify_db_password dify_redis_password
+unset db_password litellm_db_password rag_db_password openwebui_db_password

@@ -1,7 +1,8 @@
-# RAG HTTP API for Dify (workers/rag/api.py, docs/dify.md): POST /v1/ask starts one AskWorkflow.
+# RAG HTTP API (workers/rag/api.py): POST /v1/ask or the OpenAI-compatible /v1/chat/completions
+# (model "notes-rag", used by Open WebUI) start one AskWorkflow each.
 # A Temporal client only (no task queue, no LiteLLM, no database): it needs the Temporal frontend
 # with its own client certificate and the payload key, nothing else.
-# Network: only Dify's SSRF proxy may call it (netpol-apps.yaml), and callers still need the
+# Network: only Open WebUI may call it (netpol-apps.yaml), and callers still need the
 # bearer token RAG_API_TOKEN (SealedSecret, scripts/seal-secrets.sh).
 apiVersion: apps/v1
 kind: Deployment
@@ -27,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
-          image: aiops/rag-worker:0.1.21     # same image as the worker, different entrypoint
+          image: aiops/rag-worker:0.1.22     # same image as the worker, different entrypoint
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "rag.api"]
           ports:

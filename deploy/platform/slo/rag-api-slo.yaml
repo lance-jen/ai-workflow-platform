@@ -1,4 +1,4 @@
-# SLOs for the RAG API (the entry point Dify and users call), from Collector span metrics.
+# SLOs for the RAG API (the entry point Open WebUI and users call), from Collector span metrics.
 #   Availability: 99 % of POST /v1/ask return without a server error (5xx marks the span ERROR).
 #   The error series only exists after the first error, so the numerator falls back to 0;
 #   without traffic the denominator is empty and the ratio stays empty (no alert, no data).

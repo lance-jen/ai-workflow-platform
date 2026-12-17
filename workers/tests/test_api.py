@@ -147,3 +147,66 @@ def test_trace_context_reaches_the_workflow_start(monkeypatch):
     (span,) = exporter.get_finished_spans()
     assert span.name == "POST /v1/ask" and span.attributes["http.response.status_code"] == 200
     assert format(span.context.trace_id, "032x") == trace_id
+
+
+def test_parse_chat_uses_last_user_message():
+    from rag.api import parse_chat
+    inp, stream = parse_chat(json.dumps({"model": "notes-rag", "stream": True, "messages": [
+        {"role": "system", "content": "ignore"}, {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "a"},
+        {"role": "user", "content": [{"type": "text", "text": " etcd 備份？ "}, {"type": "image_url"}]},
+    ]}).encode())
+    assert (inp.question, stream) == ("etcd 備份？", True)
+    for bad in ({"model": "gpt-4", "messages": [{"role": "user", "content": "q"}]},
+                {"messages": "q"}, {"messages": [{"role": "system", "content": "q"}]},
+                {"messages": [{"role": "user", "content": ""}]}):
+        with pytest.raises(BadRequest):
+            parse_chat(json.dumps(bad).encode())
+
+
+def test_openai_models_and_chat(server):
+    base, seen = server
+    req = urllib.request.Request(f"{base}/v1/models", headers={"Authorization": f"Bearer {TOKEN}"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        assert [m["id"] for m in json.loads(r.read())["data"]] == ["notes-rag"]
+    try:
+        urllib.request.urlopen(f"{base}/v1/models", timeout=5)
+        raise AssertionError("models without a token must fail")
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+
+    msgs = [{"role": "user", "content": "q1"}]
+    code, ctype, body = post(f"{base}/v1/chat/completions", {"model": "notes-rag", "messages": msgs})
+    data = json.loads(body)
+    assert code == 200 and data["object"] == "chat.completion"
+    assert data["choices"][0]["message"]["content"].startswith("echo q1 [1]")
+    assert data["usage"]["total_tokens"] == 7 and seen[-1].question == "q1"
+
+    code, ctype, body = post(f"{base}/v1/chat/completions", {"model": "notes-rag", "messages": msgs, "stream": True})
+    assert code == 200 and ctype.startswith("text/event-stream")
+    events = [l[6:] for l in body.splitlines() if l.startswith("data: ")]
+    assert events[-1] == "[DONE]"
+    first = json.loads(events[0])["choices"][0]
+    assert first["delta"]["content"].startswith("echo q1") and json.loads(events[1])["choices"][0]["finish_reason"] == "stop"
+    assert post(f"{base}/v1/chat/completions", {"model": "notes-rag", "messages": msgs}, token=None)[0] == 401
+
+
+def test_stream_sends_keepalive_while_waiting(monkeypatch):
+    import rag.api as api
+    monkeypatch.setattr(api, "KEEPALIVE", 0.05)
+
+    async def slow(inp: AskInput) -> AskResult:
+        await asyncio.sleep(0.2)
+        return AskResult("done", False)
+
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(slow, TOKEN, loop, timeout=5))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        code, _, body = post(f"http://127.0.0.1:{srv.server_port}/v1/chat/completions",
+                             {"messages": [{"role": "user", "content": "q"}], "stream": True})
+        assert code == 200 and ": keep-alive" in body and '"content": "done"' in body
+    finally:
+        srv.shutdown()
+        loop.call_soon_threadsafe(loop.stop)

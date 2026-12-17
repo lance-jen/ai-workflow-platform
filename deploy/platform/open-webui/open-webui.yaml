@@ -1,0 +1,151 @@
+# Open WebUI: the chat front end for staff (docs/open-webui.md). It holds no model and no
+# knowledge of its own; it is a client of two OpenAI-compatible APIs:
+#   LiteLLM   http://litellm.ai-platform.svc:4000/v1  general chat (qwen3-8b), its own virtual key
+#                                                     with budget and RPM (scripts/litellm-key.sh)
+#   rag-api   http://rag-api.apps.svc:8082/v1         model "notes-rag": every question is one
+#                                                     AskWorkflow on Temporal (citations, refusal
+#                                                     gate, retries, encrypted history)
+# State (users, chats, uploaded-file vectors) lives in Postgres database openwebui (pgvector).
+# GitOps owns the configuration: ENABLE_PERSISTENT_CONFIG=false makes these env vars win over
+# anything saved in the admin UI. The admin account comes from the Secret on first start, and
+# sign-up is closed. No internet: OFFLINE_MODE, no web search, NetworkPolicy (netpol-open-webui).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-webui
+  namespace: open-webui
+  labels: {app.kubernetes.io/name: open-webui, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}           # one writer for the uploads volume
+  selector:
+    matchLabels: {app.kubernetes.io/name: open-webui}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: open-webui}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: open-webui
+          image: ghcr.io/open-webui/open-webui:v0.14.0-slim
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: WEBUI_URL, value: "https://chat.aiops.localhost"}
+            - {name: CORS_ALLOW_ORIGIN, value: "https://chat.aiops.localhost"}
+            - {name: WEBUI_NAME, value: "AIOps Chat"}
+            - {name: ENABLE_PERSISTENT_CONFIG, value: "false"}
+            - {name: WEBUI_ADMIN_EMAIL, value: "admin@aiops.localhost"}
+            - {name: WEBUI_ADMIN_NAME, value: "Platform Admin"}
+            - {name: ENABLE_SIGNUP, value: "false"}
+            - {name: DEFAULT_USER_ROLE, value: "pending"}
+            # Models: LiteLLM for chat, rag-api for "notes-rag". Keys come from the Secrets below;
+            # $(VAR) expands variables defined earlier in this list.
+            - {name: ENABLE_OLLAMA_API, value: "false"}
+            - name: LITELLM_KEY
+              valueFrom: {secretKeyRef: {name: open-webui-litellm, key: LITELLM_API_KEY}}
+            - name: RAG_KEY
+              valueFrom: {secretKeyRef: {name: open-webui-credentials, key: RAG_API_TOKEN}}
+            - {name: OPENAI_API_BASE_URLS, value: "http://litellm.ai-platform.svc:4000/v1;http://rag-api.apps.svc:8082/v1"}
+            - {name: OPENAI_API_KEYS, value: "$(LITELLM_KEY);$(RAG_KEY)"}
+            - {name: ENABLE_DIRECT_CONNECTIONS, value: "false"}   # users cannot add their own endpoints
+            # Background tasks (chat titles) run on the small chat model, never through notes-rag;
+            # the rest are off to keep load off the single Ollama host.
+            - {name: TASK_MODEL_EXTERNAL, value: "qwen3-8b"}
+            - {name: ENABLE_FOLLOW_UP_GENERATION, value: "false"}
+            - {name: ENABLE_TAGS_GENERATION, value: "false"}
+            - {name: ENABLE_AUTOCOMPLETE_GENERATION, value: "false"}
+            - {name: ENABLE_SEARCH_QUERY_GENERATION, value: "false"}
+            - {name: ENABLE_RETRIEVAL_QUERY_GENERATION, value: "false"}
+            # Files attached in a chat: embedded by bge-m3 through LiteLLM, stored with pgvector.
+            - {name: RAG_EMBEDDING_ENGINE, value: "openai"}
+            - {name: RAG_OPENAI_API_BASE_URL, value: "http://litellm.ai-platform.svc:4000/v1"}
+            - {name: RAG_OPENAI_API_KEY, value: "$(LITELLM_KEY)"}
+            - {name: RAG_EMBEDDING_MODEL, value: "bge-m3"}
+            - {name: RAG_EMBEDDING_MODEL_AUTO_UPDATE, value: "false"}
+            - {name: VECTOR_DB, value: "pgvector"}
+            # No internet, no outbound sharing.
+            - {name: OFFLINE_MODE, value: "true"}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: ENABLE_VERSION_UPDATE_CHECK, value: "false"}
+            - {name: ENABLE_WEB_SEARCH, value: "false"}
+            - {name: ENABLE_IMAGE_GENERATION, value: "false"}
+            - {name: ENABLE_COMMUNITY_SHARING, value: "false"}
+            - {name: ENABLE_CODE_INTERPRETER, value: "false"}
+            # Traces: Open WebUI -> rag-api -> Temporal -> LiteLLM in one trace (W3C traceparent).
+            - {name: ENABLE_OTEL, value: "true"}
+            - {name: ENABLE_OTEL_TRACES, value: "true"}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.observability.svc:4317"}
+            - {name: OTEL_EXPORTER_OTLP_INSECURE, value: "true"}
+            - {name: OTEL_SERVICE_NAME, value: "open-webui"}
+            # Writable paths on a read-only root filesystem.
+            - {name: HOME, value: /tmp}
+            - {name: DATA_DIR, value: /app/backend/data}
+            - {name: STATIC_DIR, value: /var/static}
+          envFrom:
+            - secretRef: {name: open-webui-credentials}   # DATABASE_URL, WEBUI_SECRET_KEY, WEBUI_ADMIN_PASSWORD
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 50m, memory: 384Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /app/backend/data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: static, mountPath: /var/static}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: open-webui-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+        - name: static
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: open-webui-data              # uploaded files and caches; chats and users are in Postgres
+  namespace: open-webui
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: open-webui
+spec:
+  selector: {app.kubernetes.io/name: open-webui}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: open-webui
+  namespace: open-webui
+spec:
+  parentRefs:
+    - { name: aiops, namespace: gateway, sectionName: https }
+  hostnames: ["chat.aiops.localhost"]
+  rules:
+    - backendRefs:
+        - { name: open-webui, port: 80 }

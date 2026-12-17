@@ -98,9 +98,8 @@ spec:
             - { port: "8081", protocol: TCP }
 ---
 # The RAG HTTP API (deploy/apps/rag-worker/rag-api.yaml) is a Temporal client: it may reach the
-# Temporal frontend and nothing else. Only Dify's SSRF proxy may call it; Dify's HTTP Request
-# nodes go through that proxy, whose squid allow-list (deploy/platform/dify/values.yaml) names
-# this Service only. The bearer token is still required.
+# Temporal frontend and nothing else. Only Open WebUI may call it (rag-api-from-open-webui), and
+# the bearer token is still required.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -135,7 +134,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: rag-api-from-dify
+  name: rag-api-from-open-webui
   namespace: apps
 spec:
   podSelector:
@@ -146,10 +145,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: dify
+              kubernetes.io/metadata.name: open-webui
           podSelector:
             matchLabels:
-              component: ssrf-proxy
+              app.kubernetes.io/name: open-webui
       ports:
         - { protocol: TCP, port: 8082 }
 ---

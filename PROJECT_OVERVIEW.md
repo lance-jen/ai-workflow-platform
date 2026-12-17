@@ -1,7 +1,7 @@
 # PROJECT_OVERVIEW · ai-workflow-platform
 
-> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.19`）。路徑皆相對於 repo 根目錄。
-> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.19`). Paths are relative to the repo root.
+> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.21`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.21`). Paths are relative to the repo root.
 
 ---
 
@@ -205,7 +205,7 @@ flowchart TB
 | 併發 · Concurrency | 推論只有一台 Mac mini（Ollama 序列處理）；`rag-worker` `max_concurrent_activities=4`、triage read 2、act 1；單次問答 20–40 s。`rag-api`/`triage-api` 用 `ThreadingHTTPServer`、同步等待結果（逾時 300 s）。所有 Deployment `replicas: 1`。 | One inference node (Ollama serialises requests); `rag-worker` `max_concurrent_activities=4`, triage read 2, act 1; one answer takes 20–40 s. `rag-api`/`triage-api` use `ThreadingHTTPServer` and block until the result (300 s timeout). Every Deployment has `replicas: 1`. |
 | 資料量 · Data volume | 單一 CNPG instance（無 replica），曾在 etcd fsync 卡頓時失去 lease 導致 Temporal 中斷約 5 分鐘。實測語料約 600 份文件 / 15.2k chunks，首次匯入約 31 分鐘。Prometheus 保留 2d/4 GB，Loki、Tempo 72h。 | Single CNPG instance (no replica); it lost its lease during an etcd fsync stall and Temporal was down ~5 min. Tested corpus ~600 docs / 15.2k chunks, first ingest ~31 min. Prometheus keeps 2 d / 4 GB, Loki and Tempo 72 h. |
 | 模型 · Model | qwen3-8b 遇到模糊 log 會偏向升級或誤判（triage 決策需要 runbook 的 Decide 表輔助）；embedding 維度固定 1024（換模型需重建索引）。 | qwen3-8b escalates or misreads ambiguous logs (triage relies on runbook Decide tables); embedding dimension is fixed at 1024 (a model change means reindexing). |
-| 安全 · Security | 核准人身分來自個人金鑰（Secret `triage-approvers`），但仍是共享祕密而非 SSO；沒有 MFA。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。Prompt 中的 evidence 未做標籤跳脫。本機 CA 未進 keychain，Chrome 會擋 codec server。 | The approver identity comes from a personal key (Secret `triage-approvers`), but it is still a shared secret, not SSO, and there is no MFA. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). Evidence inside the prompt is not tag-escaped. The local CA is not in the keychain, so Chrome blocks the codec server. |
+| 安全 · Security | 核准人身分來自個人金鑰（Secret `triage-approvers`），但仍是共享祕密而非 SSO；沒有 MFA。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。本機 CA 未進 keychain，Chrome 會擋 codec server。 | The approver identity comes from a personal key (Secret `triage-approvers`), but it is still a shared secret, not SSO, and there is no MFA. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). The local CA is not in the keychain, so Chrome blocks the codec server. |
 | 環境 · Environment | 單機 kind、無 LoadBalancer（`scripts/edge.sh` 只綁 127.0.0.1）；Docker VM 約 15.6 GiB，記憶體預算見 `docs/capacity.md`。 | Single-host kind, no LoadBalancer (`scripts/edge.sh` binds 127.0.0.1 only); Docker VM ~15.6 GiB, memory budget in `docs/capacity.md`. |
 
 ---
@@ -267,7 +267,7 @@ flowchart TB
 ```
 
 ```bash
-./scripts/build-workers.sh 0.1.19
+./scripts/build-workers.sh 0.1.22
 ```
 
 | 步驟 · Step | 中文 | English |
@@ -354,12 +354,12 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-2026-12-17 處理狀態（image 0.1.20，commit `f9d3b99`、`3e24dbf`）· Status on 2026-12-17 (image 0.1.20, commits `f9d3b99`, `3e24dbf`):
+2026-12-17 處理狀態（目前 image 0.1.21）· Status on 2026-12-17 (image now 0.1.21):
 
 | 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
 |---|---|---|---|---|
 | 核准缺乏個人身分 · Approval had no identity | `workers/triage/api.py`、Secret `triage-approvers` | ✅ 已修（部分）· fixed (partly) | 改成每位核准人一把金鑰；紀錄的核准人由金鑰決定，表單不再有姓名欄；比對所有金鑰避免時間差洩漏；Secret 變更即時生效。沒有 cookie/session，跨站表單無法在沒有金鑰的情況下動作。**剩下**：接 OIDC（oauth2-proxy / Gateway ext-auth）與 MFA。 | One key per approver; the recorded approver is decided by the key, and the form has no name field; every key is compared so timing reveals nothing; Secret changes apply immediately. No cookies or sessions, so a cross-site post cannot act without a key. **Left:** OIDC (oauth2-proxy / Gateway ext-auth) and MFA. |
-| Prompt 標籤可被偽造 · Prompt tags can be forged | `workers/triage/diagnose.py` `build_messages` | ⏳ 評估集 session 處理中 · in the eval session | Log 原文直接塞進 `<untrusted>`；跳脫 `<`/`>` 並用 injection 情境驗證（policy 仍是第二道防線）。 | Raw log text goes inside `<untrusted>`; escape `<`/`>` and verify with injection cases (policy stays the second layer). |
+| Prompt 標籤可被偽造 · Prompt tags could be forged | `workers/triage/diagnose.py` `neutralize()`、`workers/triage/policy.py` | ✅ 已修 · fixed（b4e87ca，0.1.21） | Evidence 內的 `<`/`>` 換成 `‹`/`›`，log 無法結束 `<untrusted>` 或偽造 `<runbook>`；policy 另加 deterministic injection 偵測。評估集結果：12/12 次 injection 執行被標記，0/63 次錯誤動作進到核准頁（見 [docs/triage-eval.md](docs/triage-eval.md)）。 | `<`/`>` in evidence become `‹`/`›`, so a log line cannot close `<untrusted>` or fake a `<runbook>`; policy adds a deterministic injection check. Eval: 12/12 injection runs flagged, 0/63 wrong actions reached the approval page (see [docs/triage-eval.md](docs/triage-eval.md)). |
 | 模型名稱寫死 · Hardcoded model names | `workers/rag/activities.py`、`workers/triage/activities.py` | ✅ 已修 · fixed | `LLM_CHAT_MODEL`、`LLM_EMBED_MODEL`、`EMBED_DIM` 由環境變數設定；`EMBED_DIM` 與資料表欄位不符時 worker 拒絕啟動，embedding 回傳維度不符時 activity 以不重試錯誤失敗。 | `LLM_CHAT_MODEL`, `LLM_EMBED_MODEL`, `EMBED_DIM` come from the environment; the worker refuses to start when `EMBED_DIM` differs from the column, and a wrong-size embedding fails non-retryably. |
 | CLI 忽略 namespace · CLI ignored namespace | `workers/rag/cli.py` | ✅ 已修 · fixed | 讀 `TEMPORAL_NAMESPACE`。 | Reads `TEMPORAL_NAMESPACE`. |
 | 啟動檢查不一致 · Inconsistent start-up checks | `workers/rag/worker.py` | ✅ 已修 · fixed | 缺 `LITELLM_API_KEY` 時以明確訊息結束。 | Exits with a clear message when `LITELLM_API_KEY` is missing. |
@@ -370,7 +370,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 | 項目 · Item | 中文 | English |
 |---|---|---|
-| Triage 評估集 · Triage eval set | 建立情境集量化診斷準確率、被 policy 擋下的比率與 prompt injection 抵抗度（進行中）。 | Measure diagnosis accuracy, policy blocks and prompt-injection resistance with a scenario set (in progress). |
+| Triage 評估集 · Triage eval set | ✅ 已完成：21 個情境 × 3 次，runbook 情境 36/36 正確（修正前 27/36）。下一步：把評估接進 CI（需要 LLM，適合排程執行）並擴充情境。 | ✅ Done: 21 cases × 3 runs, 36/36 runbook cases right (27/36 before). Next: run it on a schedule (it needs the LLM) and add cases. |
 | Triage 營運指標 · Triage metrics | MTTR、各 outcome 比例、等待核准時間；Grafana annotation 標出每次修復；報告寫入資料庫（目前只存在 Temporal，保留 30 天）。 | MTTR, outcome ratios, time waiting for approval; Grafana annotations per remediation; persist reports in a database (today only in Temporal, 30-day retention). |
 | SLO 實測 · Exercise the SLOs | 用 k6 打 `rag-api` 讓 burn-rate 告警真的觸發一次，並串到 triage。 | Drive `rag-api` with k6 until a burn-rate alert fires, and route it to triage. |
 | API 非同步化 · Async API | `rag-api` 同步等 workflow（最長 300 s）；改成 202 + workflow id 輪詢，或 streaming。 | `rag-api` blocks on the workflow (up to 300 s); return 202 + workflow id for polling, or stream. |

@@ -258,6 +258,10 @@ p = yaml.safe_load(sys.stdin)["service"]["pipelines"]
 tempo = [v for k, v in p.items() if k.startswith("traces") and any(e.endswith("/tempo") for e in v["exporters"])]
 print(bool(tempo) and all("transform/pii-redact" in v["processors"] for k, v in p.items() if k.startswith("traces")))')
 [ "$pii_tempo" = "True" ] && ok "pii: every traces pipeline (Phoenix, sampled Tempo) masks PII" || bad "pii: a traces pipeline skips redaction or Tempo is not fed"
+# A refused connection also counts as "reached" in tcp(), so a crashed Tempo would show up as
+# three bypasses: check it is up first.
+if [ "$($K -n observability get pod tempo-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ]; then
+  ok "tempo: running (the isolation checks below are meaningful)"; else bad "tempo: not ready, so the Tempo isolation checks below cannot pass"; fi
 if tcp apps worker tempo.observability.svc:4317; then bad "pii: worker reached Tempo directly (bypasses redaction)"; else ok "pii: worker cannot write to Tempo directly"; fi
 if tcp observability outsider tempo.observability.svc:4317; then bad "pii: other observability pod reached Tempo ingest"; else ok "pii: other observability pods cannot write to Tempo"; fi
 if tcp observability outsider tempo.observability.svc:3200; then bad "pii: other observability pod queried Tempo"; else ok "pii: other observability pods cannot query Tempo"; fi

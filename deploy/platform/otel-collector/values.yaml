@@ -43,6 +43,14 @@ config:
       limit_percentage: 80
       spike_limit_percentage: 25
     batch: {}
+    # Drop spans nobody reads: Open WebUI traces every database connect, its own /health probe
+    # and websocket frames (~1.7 spans/s at idle, 2026-12-17), which pushed Tempo to its memory
+    # limit and into a liveness-probe crash loop. Chat requests and their outbound calls stay.
+    filter/noise:
+      error_mode: ignore
+      traces:
+        span:
+          - 'resource.attributes["service.name"] == "open-webui" and (name == "connect" or IsMatch(name, "^(GET /health|HTTP /ws)"))'
     # Metric labels must be low-cardinality and free of request data. LiteLLM also attaches
     # hidden_params and requester metadata (trace ids, request ids, HTTP headers, key hashes)
     # to every data point: one new series per request, and headers in Prometheus. Keep only
@@ -137,11 +145,11 @@ config:
     pipelines:
       traces:
         receivers: [otlp]
-        processors: [memory_limiter, transform/pii-redact, batch]
+        processors: [memory_limiter, filter/noise, transform/pii-redact, batch]
         exporters: [otlphttp/phoenix, spanmetrics, servicegraph]
       traces/tempo:
         receivers: [otlp]
-        processors: [memory_limiter, transform/pii-redact, tail_sampling, batch]
+        processors: [memory_limiter, filter/noise, transform/pii-redact, tail_sampling, batch]
         exporters: [otlp/tempo]
       metrics:
         receivers: [otlp]

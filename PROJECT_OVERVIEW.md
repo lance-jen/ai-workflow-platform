@@ -74,8 +74,11 @@ flowchart LR
 
   M["Prometheus<br/>監控"] --> A["Alertmanager<br/>告警"]
   A --> G["分流 agent<br/>蒐證・提建議"]
-  G --> H["人工核准"]
+  G --> H["人工核准<br/>網頁或 Slack"]
   H --> F["修復並驗證"]
+
+  OC["OpenCode<br/>終端機 agent"] --> MCP["維運 MCP 工具<br/>查詢・送出請求"]
+  MCP --> G
 
   OBS["Grafana・Tempo・Loki・Phoenix<br/>可觀測"]
 ```
@@ -84,6 +87,7 @@ flowchart LR
 |---|---|
 | **上排：問答。** 使用者在 Open WebUI 提問，RAG 服務到 Postgres（向量資料庫）找相關文件，Temporal 負責把「找文件 → 問模型」穩定跑完（失敗就重試），LiteLLM 管理金鑰與花費，最後由 Mac mini 上的本地模型產生有出處的答案。 | **Top row: Q&A.** A user asks in Open WebUI, the RAG service finds matching documents in Postgres (vector store), Temporal runs "search → ask the model" reliably (retrying on failure), LiteLLM controls keys and spend, and the local model on the Mac mini writes an answer with citations. |
 | **下排：自動修復。** 監控發現異常 → 告警 → agent 收集證據、查 runbook、提出一個修復建議（同樣經過 Temporal 和 LiteLLM）→ 人按核准 → 系統執行並在 5 分鐘後確認問題解除。 | **Bottom row: self-healing.** Monitoring spots a problem → alert → the agent gathers evidence, checks runbooks and proposes one fix (also through Temporal and LiteLLM) → a human approves → the platform applies it and confirms 5 minutes later that it is resolved. |
+| **第三排：對話式維運。** 工程師在終端機用 OpenCode 問「shop-api 正常嗎？」，agent 透過 MCP 工具唯讀查 Pod、log、指標和主機健康；要重啟或刪 Pod 時只能「送出請求」，請求走同一條分流流程，一樣要人在網頁或 Slack 核准。 | **Third row: conversational ops.** An engineer asks OpenCode in the terminal "is shop-api healthy?"; the agent reads Pods, logs, metrics and host health through MCP tools. To restart or delete a Pod it can only file a request, which goes through the same triage flow and still needs a human to approve on the web page or in Slack. |
 | **旁邊：可觀測。** 每一步的 log、trace 和指標都看得到。全部跑在一台筆電的 Kubernetes（kind）上，用 Argo CD 從 Git 部署。 | **Side: observability.** Logs, traces and metrics for every step. Everything runs on Kubernetes (kind) on one laptop, deployed from Git by Argo CD. |
 
 ### 3.2 詳細架構 · Detailed architecture
@@ -92,11 +96,13 @@ flowchart LR
 flowchart TB
   subgraph Mac["筆電 · Laptop (macOS)"]
     user["使用者 / Browser / rag.cli"]
+    oc["OpenCode<br/>(agent ops)"]
     edge["aiops-edge (socat)<br/>127.0.0.1:443"]
     tunnel["SSH tunnel<br/>127.0.0.1:11434"]
   end
   subgraph Mini["Mac mini (inference node)"]
     ollama[("Ollama<br/>qwen3:8b · bge-m3")]
+    sshd["sshd :22"]
   end
 
   subgraph K8s["kind cluster: aiops (Cilium, WireGuard)"]
@@ -114,6 +120,9 @@ flowchart TB
       tread["triage-worker-read<br/>queue: triage-read"]
       tact["triage-worker-act<br/>queue: triage-act"]
       shop["shop-api (demo)"]
+      slack["triage-slack<br/>Socket Mode bot"]
+      mcp["ops-mcp :8085<br/>MCP tools"]
+      ans["ops-ansible<br/>queue: ops-ansible"]
     end
 
     subgraph temporalNS["ns temporal"]
@@ -169,6 +178,15 @@ flowchart TB
   tread --> litellm
   tread -- "retrieve(path_prefix=runbooks/)" --> tfe
   tact -- "patch restartedAt / delete pod" --> k8sapi
+  tfe <--> slack
+  slack -- "cards · Approve/Reject (Socket Mode)" --> slackapi["Slack"]
+  gw -- "mcp.aiops.localhost (Bearer)" --> mcp
+  oc -- "MCP + LLM (own keys)" --> edge
+  mcp -- "read-only (ns apps)" --> k8sapi
+  mcp --> prom
+  mcp -- "start TriageWorkflow (OpsRequest)" --> tfe
+  tfe <--> ans
+  ans -- "allow-listed playbooks (SSH)" --> sshd
 
   ragw & ragapi & tread & tapi & litellm -- "OTLP" --> otel
   otel --> tempo & phoenix & loki
@@ -184,6 +202,7 @@ flowchart TB
 | **A. 問答 · Ask** | Open WebUI（模型 `notes-rag`）→ `rag-api` `/v1/chat/completions` 驗 Bearer → 啟動 `AskWorkflow`（payload 先 AES-GCM 加密才進 Temporal）→ `rag-worker`：`rewrite_query`（失敗就用原問題）→ `retrieve`（bge-m3 向量 + HNSW；可選 BM25/RRF）→ 低於 `min_score` 直接回 `NOT_FOUND`，否則 `generate`（qwen3-8b，引用 `[n]`）→ 回傳答案、來源、token 數。 | Open WebUI (model `notes-rag`) → `rag-api` `/v1/chat/completions` checks the bearer → starts `AskWorkflow` (payloads AES-GCM encrypted before Temporal) → `rag-worker`: `rewrite_query` (falls back to the original) → `retrieve` (bge-m3 + HNSW; optional BM25/RRF) → below `min_score` returns `NOT_FOUND`, else `generate` (qwen3-8b, `[n]` citations) → answer, sources, token counts. |
 | **B. 匯入 · Ingest** | `rag.cli ingest <dir> --prefix X`：篩選 git 追蹤的 Markdown → 每份文件一個 `IngestDocumentWorkflow`（workflow id 由路徑雜湊，同檔併發自動去重）→ 切塊、embedding（批次 16）、寫入 `documents`/`chunks` → `PruneDocumentsWorkflow` 移除已不在選集中的文件。 | `rag.cli ingest <dir> --prefix X`: select git-tracked Markdown → one `IngestDocumentWorkflow` per file (id hashed from the path, so concurrent ingests dedupe) → chunk, embed (batches of 16), write `documents`/`chunks` → `PruneDocumentsWorkflow` removes files that left the selection. |
 | **C. 告警分流 · Triage** | Prometheus 規則（`aiops_triage="true"`）→ Alertmanager webhook → `triage-api` 以 `triage-<fingerprint>-<startsAt>` 啟動 workflow（REJECT_DUPLICATE）→ read worker：`gather_context`（≤ 12k 字、遮罩）→ 跨 queue 呼叫 rag 的 `retrieve` 查 runbook → `diagnose`（JSON、只能選 enum 動作）→ `enforce_diagnosis` + `check_policy`（只限 `apps`、保護清單、設定類需 PR、1 小時冷卻）→ 等待核准 signal（逾時 4h）→ act worker `remediate` → 5 分鐘後 `verify` → 報告。 | Prometheus rule (`aiops_triage="true"`) → Alertmanager webhook → `triage-api` starts the workflow as `triage-<fingerprint>-<startsAt>` (REJECT_DUPLICATE) → read worker: `gather_context` (≤ 12k chars, redacted) → cross-queue `retrieve` on `rag` for runbooks → `diagnose` (JSON, enum action only) → `enforce_diagnosis` + `check_policy` (`apps` only, protected list, config actions need a PR, 1 h cooldown) → approval signal (4 h timeout) → act worker `remediate` → `verify` after 5 min → report. |
+| **E. 對話式維運 · ChatOps / MCP** | OpenCode（agent `ops`，只開放 MCP 工具、`codemode: false`）→ `mcp.aiops.localhost` Bearer token 對應 client 名稱 → `ops-mcp`：唯讀工具直接查 K8s API（只限 `apps`）、Prometheus、RAG、分流紀錄；`host_health` 跑 `OpsCheckWorkflow` → Ansible worker 唯讀 playbook。`request_*` 工具以 `ops-<client>-<id>` 啟動 `TriageWorkflow`（`OpsRequest`：跳過 LLM，policy、核准、執行、驗證照走）→ 網頁或 Slack 卡片核准 → act worker 或 Ansible（`ollama-restart`）→ 60 s 後驗證。 | OpenCode (agent `ops`, MCP tools only, `codemode: false`) → `mcp.aiops.localhost`, Bearer token mapped to a client name → `ops-mcp`: read tools query the K8s API (`apps` only), Prometheus, RAG and triage runs; `host_health` runs `OpsCheckWorkflow` → read-only Ansible playbook. `request_*` tools start `TriageWorkflow` as `ops-<client>-<id>` (`OpsRequest`: skips the LLM; policy, approval, act and verify still run) → approval on the web page or a Slack card → act worker or Ansible (`ollama-restart`) → verify after 60 s. |
 | **D. 可觀測 · Telemetry** | 各服務送 OTLP → Collector（PII 遮罩）→（Collector 端 tail sampling）Tempo / Phoenix（GenAI spans）/ Loki；spanmetrics 產生 RED 指標與 exemplar → Prometheus → SLO recording rules → burn-rate 告警。 | Services send OTLP → Collector (PII redaction) → (tail sampling in the Collector) Tempo / Phoenix (GenAI spans) / Loki; spanmetrics produce RED metrics with exemplars → Prometheus → SLO recording rules → burn-rate alerts. |
 
 ---
@@ -346,6 +365,16 @@ curl -s -X POST http://rag-api.apps.svc:8082/v1/ask \
 | 中文 | English |
 |---|---|
 | 約 3 分鐘後 `https://triage.aiops.localhost/` 出現 run；貼上自己的核准金鑰按 Approve（紀錄的核准人就是金鑰的主人）；5 分鐘後報告顯示 `remediated`。`./scripts/chaos.sh reset` 復原，`protected` 示範 policy 拒絕。 | After ~3 min a run appears at `https://triage.aiops.localhost/`; paste your own approver key and approve (the recorded approver is the key's owner); 5 minutes later the report shows `remediated`. `./scripts/chaos.sh reset` restores; `protected` demonstrates a policy denial. |
+
+對話式維運 · Conversational ops（OpenCode + MCP，見 [docs/mcp.md](docs/mcp.md)）:
+
+```bash
+./scripts/opencode.sh run "列出 apps namespace 的 Pod"
+```
+
+| 中文 | English |
+|---|---|
+| 2026-12-17 實測：模型呼叫 `aiops-ops_list_pods`，列出的 10 個 Pod 與叢集一致；`request_delete_pod` 經 Slack 核准後 61 s 內驗證為 `remediated`。 | Verified 2026-12-17: the model called `aiops-ops_list_pods` and listed the same 10 Pods the cluster runs; a `request_delete_pod` approved in Slack was verified `remediated` within 61 s. |
 
 UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoenix`、`temporal`、`temporal-codec`、`hubble`、`litellm`、`triage`、`chat`（Open WebUI）`.aiops.localhost`；Temporal gRPC：`temporal-api.localhost:443`。
 

@@ -59,7 +59,7 @@ sequenceDiagram
 | 4 | 建一個頻道（例如 `#aiops-triage`），在頻道輸入 `/invite @aiops-triage`；頻道名稱 → About 最下方複製 Channel ID（`C…`）。 | Create a channel (e.g. `#aiops-triage`) and run `/invite @aiops-triage` in it; channel name → About, bottom: copy the Channel ID (`C…`). |
 | 5 | 自己的頭像 → Profile → ⋮ → **Copy member ID**（`U…`）。 | Your avatar → Profile → ⋮ → **Copy member ID** (`U…`). |
 | 6 | 執行 `scripts/slack-tokens.sh`：token 輸入時不顯示；核准人填 `U…=oncall-1`。產生 `deploy/platform/secrets/apps-triage-slack.yaml`（加密）。 | Run `scripts/slack-tokens.sh`: tokens are typed without echo; approvers are `U…=oncall-1`. It writes `deploy/platform/secrets/apps-triage-slack.yaml` (encrypted). |
-| 7 | 把 `deploy/apps/triage-agent/slack.yaml` 的 `replicas` 改成 1，`api.yaml` 加 `TRIAGE_NOTIFY=slack`，commit 後 Argo CD 同步。 | Set `replicas: 1` in `deploy/apps/triage-agent/slack.yaml`, add `TRIAGE_NOTIFY=slack` to `api.yaml`, commit, and let Argo CD sync. |
+| 7 | Commit 加密後的 secret，Argo CD 同步（repo 中 bot 已是 1 個副本、`TRIAGE_NOTIFY=slack`；要關閉時改回 0 並移除該變數）。 | Commit the SealedSecret and let Argo CD sync (the repo already runs the bot at 1 replica with `TRIAGE_NOTIFY=slack`; to switch off, set 0 and drop the variable). |
 | 8 | 測試：`./scripts/chaos.sh stuck`，約 3 分鐘後卡片出現在頻道。 | Test: `./scripts/chaos.sh stuck`; the card appears in the channel after about 3 minutes. |
 
 ```bash

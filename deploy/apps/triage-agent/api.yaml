@@ -40,6 +40,7 @@ spec:
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
             - {name: OTEL_SERVICE_NAME, value: triage-api}
             - {name: TRIAGE_APPROVERS_DIR, value: /etc/triage/approvers}
+            - {name: TRIAGE_NOTIFY, value: slack}   # post approval cards via the triage-slack bot
           envFrom:
             - secretRef: {name: triage-api-token}        # TRIAGE_WEBHOOK_TOKEN
             - secretRef: {name: temporal-payload-keys}

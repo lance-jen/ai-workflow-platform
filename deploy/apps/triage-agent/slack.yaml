@@ -3,8 +3,8 @@
 # client (Approve / Reject buttons -> approve signal; /triage lists runs). It is the only Pod
 # with the Slack tokens, it has no Kubernetes API token and no LiteLLM key, and it may leave the
 # cluster only to *.slack.com (netpol-apps.yaml, triage-slack-egress).
-# replicas: 0 until the Slack app exists and scripts/slack-tokens.sh has sealed its tokens;
-# then set replicas: 1 here and TRIAGE_NOTIFY=slack on triage-api (api.yaml).
+# Tokens sealed 2026-12-17 (deploy/platform/secrets/apps-triage-slack.yaml). To switch Slack off,
+# set replicas: 0 here and drop TRIAGE_NOTIFY on triage-api (api.yaml).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -19,7 +19,7 @@ metadata:
   namespace: apps
   labels: {app.kubernetes.io/name: triage-slack, app.kubernetes.io/part-of: aiops}
 spec:
-  replicas: 0
+  replicas: 1
   strategy: {type: Recreate}          # one Socket Mode connection at a time
   selector:
     matchLabels: {app.kubernetes.io/name: triage-slack}

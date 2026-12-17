@@ -167,7 +167,9 @@ class Ops:
 
     async def list_triage_runs(self, limit: int = 10) -> str:
         from triage.slack import list_runs
-        return await list_runs(self.d.temporal, self.d.triage_url, max(1, min(limit, 25)))
+        text = await list_runs(self.d.temporal, self.d.triage_url, max(1, min(limit, 25)))
+        # list_runs speaks Slack mrkdwn (<url|label>); MCP clients get plain text.
+        return re.sub(r"<([^|>]+)\|([^>]+)>", r"\2 (\1)", text).replace("• ", "- ")
 
     async def triage_run(self, run_id: str) -> str:
         run_id = (run_id or "").strip()

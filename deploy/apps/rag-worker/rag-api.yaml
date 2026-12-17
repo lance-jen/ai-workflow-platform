@@ -28,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
-          image: aiops/rag-worker:0.1.24     # same image as the worker, different entrypoint
+          image: aiops/rag-worker:0.1.25     # same image as the worker, different entrypoint
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "rag.api"]
           ports:

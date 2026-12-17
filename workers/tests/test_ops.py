@@ -256,3 +256,10 @@ async def test_request_on_protected_deployment_is_denied_without_approval(env):
     r, st, acted, _ = await run_request(env, request("restart_deployment", {"namespace": "apps", "deployment": "rag-api"}),
                                         None, deployment="rag-api")
     assert r.outcome == "escalated" and acted == [] and "protected" in " ".join(st["policy"]["reasons"])
+
+
+async def test_list_runs_is_plain_text(clients, monkeypatch):
+    async def fake(client, url, limit):
+        return "• <https://t/runs/ops-a|ops-a> — completed"
+    monkeypatch.setattr("triage.slack.list_runs", fake)
+    assert await ops(clients).list_triage_runs() == "- ops-a (https://t/runs/ops-a) — completed"

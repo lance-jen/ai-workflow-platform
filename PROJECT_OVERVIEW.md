@@ -1,7 +1,7 @@
 # PROJECT_OVERVIEW · ai-workflow-platform
 
-> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.23`）。路徑皆相對於 repo 根目錄。
-> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.23`). Paths are relative to the repo root.
+> 本文件依 2026-12-17 的程式碼產出（image `aiops/rag-worker:0.1.25`）。路徑皆相對於 repo 根目錄。
+> Generated from the code as of 2026-12-17 (image `aiops/rag-worker:0.1.25`). Paths are relative to the repo root.
 
 ---
 
@@ -31,6 +31,8 @@
 | Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
 | Triage API / 核准頁 · approval UI | `workers/triage/api.py`, `report.py` | `python -m triage.api`（:8080 webhook、:8090 UI） | Alertmanager webhook（Bearer `TRIAGE_WEBHOOK_TOKEN`）、核准頁（每位核准人一把金鑰，Secret `triage-approvers`）、Markdown 事後報告 · webhook, approval page (one key per approver), postmortem draft | `ThreadingHTTPServer`、嚴格 CSP、無 JS · strict CSP, no JS |
 | Slack ChatOps bot | `workers/triage/slack.py` | `python -m triage.slack` | 等核准時在 Slack 貼卡片（activity `notify`，queue `triage-notify`），Approve / Reject 送同一個 `approve` signal，結束時卡片換成結果；`/triage` 列出最近的 run。只有 runtime 動作能在 Slack 核准 · approval cards in Slack, buttons send the same signal; only runtime actions approvable there | slack_sdk Socket Mode（只連出 `*.slack.com`）|
+| Ops MCP server | `workers/ops/mcp_server.py` | `python -m ops.mcp_server`（:8085 `/mcp`） | MCP 工具：唯讀查詢（Pod、log、PromQL、RAG、分流紀錄、主機健康）與需核准的請求（啟動 `TriageWorkflow` + `OpsRequest`）；每個 client 一把 token · read tools and approval-gated requests; token per client | MCP SDK 2.3（streamable HTTP）、ServiceAccount `ops-mcp`（只讀 apps） |
+| Ansible worker | `workers/ops/ansible.py`, `playbooks/` | `python -m ops.ansible`（queue `ops-ansible`） | 白名單 playbook：`ollama-health`（唯讀）、`ollama-restart`（核准後）· allow-listed playbooks on the Ollama host | ansible-core 2.21、SSH（固定主機金鑰，只能連 Mac mini:22） |
 | Demo 應用 · Demo app | `workers/demo/shop_api.py` | `python -m demo.shop_api`（:8080、metrics :9090） | 故障注入目標：`stuck`、`errors`、`crash`、`oom` · fault-injection target | `http.server` |
 | RAG 評估 · RAG eval | `workers/eval/run_eval.py`, `questions.yaml` | `uv run --group eval python -m eval.run_eval` | 43 題，code evaluators，結果記到 Phoenix · 43 questions, code evaluators, logged to Phoenix | arize-phoenix-client |
 
@@ -266,7 +268,7 @@ flowchart TB
 ```
 
 ```bash
-./scripts/build-workers.sh 0.1.23
+./scripts/build-workers.sh 0.1.25
 ```
 
 | 步驟 · Step | 中文 | English |
@@ -353,7 +355,7 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-2026-12-17 處理狀態（目前 image 0.1.23）· Status on 2026-12-17 (image now 0.1.23):
+2026-12-17 處理狀態（目前 image 0.1.25）· Status on 2026-12-17 (image now 0.1.25):
 
 | 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
 |---|---|---|---|---|

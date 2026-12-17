@@ -256,6 +256,7 @@ flowchart LR
   AM -->|webhook| TRI["triage-agent workflow"]
   TRI -->|approval card| SLK["Slack (triage-slack bot,<br/>Socket Mode)"]
   SLK -->|approve signal| TRI
+  OC["OpenCode (MCP client)"] -->|"ops-mcp: read / request"| TRI
 ```
 
 **中文**

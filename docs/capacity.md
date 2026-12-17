@@ -25,8 +25,8 @@ Ollama 0.40.6 (Homebrew service, flash attention + `q8_0` KV cache), bound to 12
 | 模型 · Model | 記憶體 · Memory | 說明 · Notes |
 |---|---|---|
 | `qwen3:8b`, context 4096 | 4.8 GB | |
-| `qwen3:8b`, context 8192 | 5.2 GB | 100 % GPU；節點上約 20 tok/s，經 tunnel 暖機後約 34 tok/s<br/>100 % GPU; ~20 tok/s on the node, ~34 tok/s warm through the tunnel |
-| `qwen3:8b`, context 16384 | 6.3 GB | 現在放得下 · fits now |
+| `qwen3:8b`, context 8192 | 5.2 GB | 2026-12-17 前的設定。100 % GPU；節點上約 20 tok/s，經 tunnel 暖機後約 34 tok/s<br/>Setting before 2026-12-17. 100 % GPU; ~20 tok/s on the node, ~34 tok/s warm through the tunnel |
+| `qwen3:8b`, context 16384 | 5.9 GB | **目前設定**（2026-12-17 起，`num_ctx` 16384）。10,487 token 的 prompt 61 秒、開頭的資訊沒有被截掉；100 % GPU，系統記憶體 49 % 可用<br/>**Current setting** (since 2026-12-17, `num_ctx` 16384). A 10,487-token prompt took 61 s and kept its opening line; 100 % GPU, 49 % of system memory free |
 | `bge-m3` | 0.7 GB | embedding，1024 維 · embeddings, 1024 dimensions |
 
 - **還有空間換更大的模型：** 兩個模型都載入後，節點仍有約 45 % 可用，所以可以考慮 `qwen3:14b`（約 9-10 GB）。

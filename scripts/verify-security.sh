@@ -219,7 +219,13 @@ reach apps probe-read http://kube-prometheus-stack-prometheus.observability.svc:
 block apps probe-act http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "triage: act worker cannot query Prometheus"
 if $K -n apps get deploy triage-api >/dev/null 2>&1; then
   AM=alertmanager-kube-prometheus-stack-alertmanager-0
-  if $K -n observability exec $AM -c alertmanager -- wget -qO- -T 5 $TA/healthz >/dev/null 2>&1; then
+  # Retried: the Alertmanager image's busybox wget sometimes segfaults (exit 139) on its own.
+  am_ok=""
+  for _ in 1 2 3; do
+    if $K -n observability exec $AM -c alertmanager -- wget -qO- -T 5 $TA/healthz >/dev/null 2>&1; then am_ok=1; break; fi
+    sleep 2
+  done
+  if [ -n "$am_ok" ]; then
     ok "triage: Alertmanager reaches the webhook"; else bad "triage: Alertmanager cannot reach the webhook"; fi
   block observability outsider $TA/healthz "triage: other observability pods cannot reach the webhook"
   block apps plain $TA/healthz "triage: other apps pods cannot reach the webhook"

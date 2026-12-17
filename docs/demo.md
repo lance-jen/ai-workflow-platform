@@ -18,7 +18,7 @@ Before: `scripts/chaos.sh reset`; open Grafana "AI Ops Overview", `https://triag
 | 3 | 同一頁看 SLO 和燃燒率 · SLO and burn rate on the same page | 99 % 可用、95 % 在 40 秒內；multi-window burn-rate 告警，用 promtool 寫單元測試。 · 99 % availability, 95 % within 40 s; multi-window burn-rate alerts with promtool unit tests. |
 | 4 | `scripts/chaos.sh stuck` | 注入故障：程序死結，readiness 失敗。 · Inject a fault: the process deadlocks and fails readiness. |
 | 5 | 約 3 分鐘後打開 triage 頁 · open the triage page after ~3 min | 告警 → webhook → workflow；agent 用唯讀權限收集證據、查 runbook，LLM 只能從固定清單選動作，目標由告警標籤決定。 · Alert → webhook → workflow; the agent gathers evidence read-only and searches runbooks; the LLM only picks from a fixed action list, and the target comes from alert labels. |
-| 6 | 輸入核准金鑰按 Approve · approve with the approver key | 核准才動手；執行動作的是另一個 Pod、另一個 ServiceAccount，它連不到 LLM。 · Nothing happens until approval; the action runs in another Pod with another ServiceAccount that cannot reach the LLM. |
+| 6 | 貼上個人核准金鑰按 Approve（`scripts/copy-secret.sh apps triage-approvers oncall-1`）· approve with a personal approver key | 核准才動手，紀錄的核准人由金鑰決定；執行動作的是另一個 Pod、另一個 ServiceAccount，它連不到 LLM。 · Nothing happens until approval, and the recorded approver is the key's owner; the action runs in another Pod with another ServiceAccount that cannot reach the LLM. |
 | 7 | 5 分鐘後看報告 · read the report after 5 min | 驗證告警解除，產出事後報告草稿（時間軸、證據、決策）。 · It verifies the alert cleared and drafts a postmortem (timeline, evidence, decisions). |
 | 8 | `scripts/chaos.sh protected` | 目標是平台元件 → policy 擋下，只升級不動手。 · The target is a platform component → policy blocks it; escalate only. |
 

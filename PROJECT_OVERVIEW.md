@@ -29,7 +29,7 @@
 | RAG CLI | `workers/rag/cli.py` | `python -m rag.cli ingest\|ask\|backfill-lexical` | 從筆電經 Gateway（mTLS passthrough）連 Temporal · connects to Temporal through the Gateway | argparse、temporalio client |
 | Codec server | `workers/rag/codec_server.py`, `codec.py` | `python -m rag.codec_server`（:8081） | Temporal UI 解密 payload；CORS 只允許 `CODEC_ALLOWED_ORIGIN` · decrypts payloads for the Temporal UI | `cryptography` AES-GCM |
 | Triage workers | `workers/triage/worker.py`, `workflows.py`, `activities.py`, `gather.py`, `diagnose.py`, `policy.py`, `kube.py` | `python -m triage.worker`（`TRIAGE_ROLE=read\|act`） | read：`gather_context`、`diagnose`、`verify`（queue `triage-read`）；act：`remediate`（queue `triage-act`）· read/act split | temporalio、httpx → K8s API（projected SA token）、Prometheus HTTP API、LiteLLM |
-| Triage API / 核准頁 · approval UI | `workers/triage/api.py`, `report.py` | `python -m triage.api`（:8080 webhook、:8090 UI） | Alertmanager webhook（Bearer `TRIAGE_WEBHOOK_TOKEN`）、核准頁（`TRIAGE_APPROVER_KEY`）、Markdown 事後報告 · webhook, approval page, postmortem draft | `ThreadingHTTPServer`、嚴格 CSP、無 JS · strict CSP, no JS |
+| Triage API / 核准頁 · approval UI | `workers/triage/api.py`, `report.py` | `python -m triage.api`（:8080 webhook、:8090 UI） | Alertmanager webhook（Bearer `TRIAGE_WEBHOOK_TOKEN`）、核准頁（每位核准人一把金鑰，Secret `triage-approvers`）、Markdown 事後報告 · webhook, approval page (one key per approver), postmortem draft | `ThreadingHTTPServer`、嚴格 CSP、無 JS · strict CSP, no JS |
 | Demo 應用 · Demo app | `workers/demo/shop_api.py` | `python -m demo.shop_api`（:8080、metrics :9090） | 故障注入目標：`stuck`、`errors`、`crash`、`oom` · fault-injection target | `http.server` |
 | RAG 評估 · RAG eval | `workers/eval/run_eval.py`, `questions.yaml` | `uv run --group eval python -m eval.run_eval` | 43 題，code evaluators，結果記到 Phoenix · 43 questions, code evaluators, logged to Phoenix | arize-phoenix-client |
 
@@ -179,7 +179,7 @@ flowchart TB
 | 併發 · Concurrency | 推論只有一台 Mac mini（Ollama 序列處理）；`rag-worker` `max_concurrent_activities=4`、triage read 2、act 1；單次問答 20–40 s。`rag-api`/`triage-api` 用 `ThreadingHTTPServer`、同步等待結果（逾時 300 s）。所有 Deployment `replicas: 1`。 | One inference node (Ollama serialises requests); `rag-worker` `max_concurrent_activities=4`, triage read 2, act 1; one answer takes 20–40 s. `rag-api`/`triage-api` use `ThreadingHTTPServer` and block until the result (300 s timeout). Every Deployment has `replicas: 1`. |
 | 資料量 · Data volume | 單一 CNPG instance（無 replica），曾在 etcd fsync 卡頓時失去 lease 導致 Temporal 中斷約 5 分鐘。實測語料約 600 份文件 / 15.2k chunks，首次匯入約 31 分鐘。Prometheus 保留 2d/4 GB，Loki、Tempo 72h。 | Single CNPG instance (no replica); it lost its lease during an etcd fsync stall and Temporal was down ~5 min. Tested corpus ~600 docs / 15.2k chunks, first ingest ~31 min. Prometheus keeps 2 d / 4 GB, Loki and Tempo 72 h. |
 | 模型 · Model | qwen3-8b 遇到模糊 log 會偏向升級或誤判（triage 決策需要 runbook 的 Decide 表輔助）；embedding 維度固定 1024（換模型需重建索引）。 | qwen3-8b escalates or misreads ambiguous logs (triage relies on runbook Decide tables); embedding dimension is fixed at 1024 (a model change means reindexing). |
-| 安全 · Security | 核准只靠一把共用的 `TRIAGE_APPROVER_KEY`，「核准人」是自填文字，沒有 SSO/個人身分。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。Prompt 中的 evidence 未做標籤跳脫。本機 CA 未進 keychain，Chrome 會擋 codec server。 | Approval uses one shared `TRIAGE_APPROVER_KEY`; the approver name is free text, with no SSO or personal identity. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). Evidence inside the prompt is not tag-escaped. The local CA is not in the keychain, so Chrome blocks the codec server. |
+| 安全 · Security | 核准人身分來自個人金鑰（Secret `triage-approvers`），但仍是共享祕密而非 SSO；沒有 MFA。Kyverno 映像驗簽是 Audit 模式（叢集用 `kind load` 的本地映像，未簽章）。Prompt 中的 evidence 未做標籤跳脫。本機 CA 未進 keychain，Chrome 會擋 codec server。 | The approver identity comes from a personal key (Secret `triage-approvers`), but it is still a shared secret, not SSO, and there is no MFA. Kyverno image verification is in Audit (the cluster runs unsigned `kind load` images). Evidence inside the prompt is not tag-escaped. The local CA is not in the keychain, so Chrome blocks the codec server. |
 | 環境 · Environment | 單機 kind、無 LoadBalancer（`scripts/edge.sh` 只綁 127.0.0.1）；Docker VM 約 15.6 GiB，記憶體預算見 `docs/capacity.md`。 | Single-host kind, no LoadBalancer (`scripts/edge.sh` binds 127.0.0.1 only); Docker VM ~15.6 GiB, memory budget in `docs/capacity.md`. |
 
 ---
@@ -199,7 +199,9 @@ flowchart TB
 | `LITELLM_API_KEY` | rag-worker（必填）、triage read（未設則不呼叫 LLM） | 各 workload 的 virtual key（`scripts/litellm-key.sh`）· per-workload virtual key | SealedSecret `rag-worker-litellm` / `triage-litellm` |
 | `PGHOST` / `PGDATABASE` / `PGSSLMODE` / `PGUSER` / `PGPASSWORD` | rag-worker | libpq 連線（pgvector DB `rag`）· libpq connection | `temporal-pg-rw.database.svc` / `rag` / `require`；帳密來自 `rag-db-credentials` |
 | `RAG_API_TOKEN` | rag-api | Bearer token，≥ 24 字元否則啟動失敗 · must be ≥ 24 chars | SealedSecret `rag-api-token` |
-| `TRIAGE_WEBHOOK_TOKEN` / `TRIAGE_APPROVER_KEY` | triage-api | Alertmanager webhook 驗證 / 核准金鑰（皆 ≥ 24 字元）· webhook auth / approval key | SealedSecret `triage-api-token` |
+| `TRIAGE_WEBHOOK_TOKEN` | triage-api | Alertmanager webhook 驗證（≥ 24 字元）· webhook auth (≥ 24 chars) | SealedSecret `triage-api-token` |
+| `TRIAGE_APPROVERS_DIR` | triage-api | 核准人目錄：檔名＝核准人、內容＝其金鑰（≥ 24 字元）；每次核准時讀取，增刪人不需重啟 · approver directory: file name = approver, content = key; read per decision | `/etc/triage/approvers`（Secret `triage-approvers`） |
+| `LLM_CHAT_MODEL` / `LLM_EMBED_MODEL` / `EMBED_DIM` | rag-worker、triage read（只用 chat）| LiteLLM alias 與向量維度；`EMBED_DIM` 與 `chunks.embedding` 不符時 worker 拒絕啟動 · LiteLLM aliases and vector size; the worker refuses to start on a dimension mismatch | `qwen3-8b` / `bge-m3` / `1024` |
 | `TRIAGE_ROLE` | triage worker | `read` 或 `act`（決定 queue 與 activity）· selects queue and activities | `read` |
 | `PROMETHEUS_URL` | triage read | 蒐證與驗證的 PromQL 端點 · PromQL endpoint | `http://kube-prometheus-stack-prometheus.observability.svc:9090` |
 | `KUBE_SA_DIR` | triage worker | projected SA token 與 CA 目錄 · token and CA dir | `/var/run/secrets/kube-api` |
@@ -311,12 +313,12 @@ curl -s -X POST http://rag-api.apps.svc:8082/v1/ask \
 ```
 
 ```bash
-./scripts/copy-secret.sh apps triage-api-token TRIAGE_APPROVER_KEY
+./scripts/copy-secret.sh apps triage-approvers oncall-1
 ```
 
 | 中文 | English |
 |---|---|
-| 約 3 分鐘後 `https://triage.aiops.localhost/` 出現 run；貼上核准金鑰按 Approve；5 分鐘後報告顯示 `remediated`。`./scripts/chaos.sh reset` 復原，`protected` 示範 policy 拒絕。 | After ~3 min a run appears at `https://triage.aiops.localhost/`; paste the approver key and approve; 5 minutes later the report shows `remediated`. `./scripts/chaos.sh reset` restores; `protected` demonstrates a policy denial. |
+| 約 3 分鐘後 `https://triage.aiops.localhost/` 出現 run；貼上自己的核准金鑰按 Approve（紀錄的核准人就是金鑰的主人）；5 分鐘後報告顯示 `remediated`。`./scripts/chaos.sh reset` 復原，`protected` 示範 policy 拒絕。 | After ~3 min a run appears at `https://triage.aiops.localhost/`; paste your own approver key and approve (the recorded approver is the key's owner); 5 minutes later the report shows `remediated`. `./scripts/chaos.sh reset` restores; `protected` demonstrates a policy denial. |
 
 UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoenix`、`temporal`、`temporal-codec`、`hubble`、`litellm`、`triage`、`dify` `.aiops.localhost`；Temporal gRPC：`temporal-api.localhost:443`。
 
@@ -326,15 +328,17 @@ UI 入口 · UIs：`argocd`、`grafana`、`prometheus`、`alertmanager`、`phoen
 
 ### P0：立即修復 / 技術債 · Fix now / tech debt
 
-| 項目 · Item | 位置 · Where | 中文 | English |
-|---|---|---|---|
-| 核准缺乏個人身分 · Approval has no identity | `workers/triage/api.py` | 共用金鑰 + 自填姓名，無法稽核是誰核准。改用 OIDC（oauth2-proxy / Gateway ext-auth）取得身分，並加 CSRF token。 | A shared key plus a free-text name cannot prove who approved. Put OIDC in front (oauth2-proxy / Gateway ext-auth) and add a CSRF token. |
-| Prompt 標籤可被偽造 · Prompt tags can be forged | `workers/triage/diagnose.py` `build_messages` | Log 原文直接塞進 `<untrusted>`，攻擊者可寫入 `</untrusted>` 結束標籤。對 evidence 內容做 `<`/`>` 跳脫（policy 仍是第二道防線）。 | Raw log text goes inside `<untrusted>`, so an attacker can write a closing tag. Escape `<`/`>` in evidence (policy remains the second layer). |
-| 模型名稱寫死 · Hardcoded model names | `workers/rag/activities.py`（`CHAT_MODEL`、`EMBED_MODEL`、`EMBED_DIM`）、`workers/triage/activities.py` | 改由環境變數或 LiteLLM alias 設定；`EMBED_DIM` 變更需要搭配重建索引的 migration。 | Read from env or a LiteLLM alias; changing `EMBED_DIM` needs a reindex migration. |
-| CLI 忽略 namespace · CLI ignores namespace | `workers/rag/cli.py` `connect()` | `namespace="default"` 寫死，與 worker 讀 `TEMPORAL_NAMESPACE` 不一致。 | `namespace="default"` is hardcoded, unlike the workers, which read `TEMPORAL_NAMESPACE`. |
-| 啟動檢查不一致 · Inconsistent start-up checks | `workers/rag/worker.py` | `os.environ["LITELLM_API_KEY"]` 缺少時直接 KeyError；改成明確的 `SystemExit` 訊息（同 rag-api / triage-api 的做法）。 | A missing `LITELLM_API_KEY` raises a bare KeyError; exit with a clear message like rag-api and triage-api do. |
-| 映像驗簽未強制 · Image verification not enforced | `deploy/platform/security-baseline/image-verification.yaml` | 跑一次 `publish=true` 把簽章映像推到 GHCR，叢集改拉 GHCR，Kyverno 改 Enforce。 | Run `publish=true` once, pull signed images from GHCR, then switch Kyverno to Enforce. |
-| 成本數字是佔位值 · Placeholder prices | `deploy/platform/litellm/values.yaml` | $0.2 / $0.8 per 1M tokens 為假設；換成實際比較基準（例如 Bedrock 牌價）。 | $0.2 / $0.8 per 1M tokens are placeholders; replace with a real benchmark (e.g. Bedrock list prices). |
+2026-12-17 處理狀態（image 0.1.20，commit `f9d3b99`、`3e24dbf`）· Status on 2026-12-17 (image 0.1.20, commits `f9d3b99`, `3e24dbf`):
+
+| 項目 · Item | 位置 · Where | 狀態 · Status | 中文 | English |
+|---|---|---|---|---|
+| 核准缺乏個人身分 · Approval had no identity | `workers/triage/api.py`、Secret `triage-approvers` | ✅ 已修（部分）· fixed (partly) | 改成每位核准人一把金鑰；紀錄的核准人由金鑰決定，表單不再有姓名欄；比對所有金鑰避免時間差洩漏；Secret 變更即時生效。沒有 cookie/session，跨站表單無法在沒有金鑰的情況下動作。**剩下**：接 OIDC（oauth2-proxy / Gateway ext-auth）與 MFA。 | One key per approver; the recorded approver is decided by the key, and the form has no name field; every key is compared so timing reveals nothing; Secret changes apply immediately. No cookies or sessions, so a cross-site post cannot act without a key. **Left:** OIDC (oauth2-proxy / Gateway ext-auth) and MFA. |
+| Prompt 標籤可被偽造 · Prompt tags can be forged | `workers/triage/diagnose.py` `build_messages` | ⏳ 評估集 session 處理中 · in the eval session | Log 原文直接塞進 `<untrusted>`；跳脫 `<`/`>` 並用 injection 情境驗證（policy 仍是第二道防線）。 | Raw log text goes inside `<untrusted>`; escape `<`/`>` and verify with injection cases (policy stays the second layer). |
+| 模型名稱寫死 · Hardcoded model names | `workers/rag/activities.py`、`workers/triage/activities.py` | ✅ 已修 · fixed | `LLM_CHAT_MODEL`、`LLM_EMBED_MODEL`、`EMBED_DIM` 由環境變數設定；`EMBED_DIM` 與資料表欄位不符時 worker 拒絕啟動，embedding 回傳維度不符時 activity 以不重試錯誤失敗。 | `LLM_CHAT_MODEL`, `LLM_EMBED_MODEL`, `EMBED_DIM` come from the environment; the worker refuses to start when `EMBED_DIM` differs from the column, and a wrong-size embedding fails non-retryably. |
+| CLI 忽略 namespace · CLI ignored namespace | `workers/rag/cli.py` | ✅ 已修 · fixed | 讀 `TEMPORAL_NAMESPACE`。 | Reads `TEMPORAL_NAMESPACE`. |
+| 啟動檢查不一致 · Inconsistent start-up checks | `workers/rag/worker.py` | ✅ 已修 · fixed | 缺 `LITELLM_API_KEY` 時以明確訊息結束。 | Exits with a clear message when `LITELLM_API_KEY` is missing. |
+| 成本數字是佔位值 · Placeholder prices | `deploy/platform/litellm/values.yaml` | ✅ 已修 · fixed | Chat 改用 Bedrock Qwen3 32B on-demand Standard（雪梨）$0.1545 / $0.6180 per 1M tokens（2026-12-17 讀取官方定價頁；Bedrock 沒有 Qwen3 8B，所以是上限估計）。Embedding 頁面上找不到可比的 on-demand 單價，維持標明為假設的 $0.02。 | Chat now uses Bedrock Qwen3 32B on-demand Standard (Sydney) $0.1545 / $0.6180 per 1M tokens (official pricing page, read 2026-12-17; Bedrock has no Qwen3 8B, so this is an upper bound). No comparable on-demand embedding rate was on the page; $0.02 stays, labelled as an assumption. |
+| 映像驗簽未強制 · Image verification not enforced | `deploy/platform/security-baseline/image-verification.yaml` | ⏸ 待決定 · needs a decision | 要先把簽章映像推到 GHCR（對外發布）並讓叢集從 GHCR 拉，Kyverno 才能改 Enforce。 | Signed images must first be pushed to GHCR (an external publish) and pulled from there before Kyverno can Enforce. |
 
 ### P1：效能與可觀測性 · Performance and observability
 

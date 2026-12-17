@@ -84,7 +84,7 @@ proxy_config:
         model: ollama_chat/qwen3:8b
         # Full name on purpose: Ollama returns 403 for the short name (Host-header check).
         api_base: http://ollama.ai-platform.svc.cluster.local:11434
-        num_ctx: 8192
+        num_ctx: 16384
         think: false
         timeout: 120
       model_info:
@@ -95,7 +95,7 @@ proxy_config:
       litellm_params:
         model: ollama_chat/qwen3:8b
         api_base: http://ollama.ai-platform.svc.cluster.local:11434
-        num_ctx: 8192
+        num_ctx: 16384
         timeout: 300
       model_info:
         mode: chat

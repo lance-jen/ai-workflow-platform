@@ -151,7 +151,7 @@ def test_trace_context_reaches_the_workflow_start(monkeypatch):
 
 def test_parse_chat_uses_last_user_message():
     from rag.api import parse_chat
-    inp, stream = parse_chat(json.dumps({"model": "notes-rag", "stream": True, "messages": [
+    inp, stream, model = parse_chat(json.dumps({"model": "notes-rag", "stream": True, "messages": [
         {"role": "system", "content": "ignore"}, {"role": "user", "content": "first"},
         {"role": "assistant", "content": "a"},
         {"role": "user", "content": [{"type": "text", "text": " etcd 備份？ "}, {"type": "image_url"}]},
@@ -168,7 +168,7 @@ def test_openai_models_and_chat(server):
     base, seen = server
     req = urllib.request.Request(f"{base}/v1/models", headers={"Authorization": f"Bearer {TOKEN}"})
     with urllib.request.urlopen(req, timeout=5) as r:
-        assert [m["id"] for m in json.loads(r.read())["data"]] == ["notes-rag"]
+        assert [m["id"] for m in json.loads(r.read())["data"]] == ["notes-rag", "handbook-rag", "platform-rag"]
     try:
         urllib.request.urlopen(f"{base}/v1/models", timeout=5)
         raise AssertionError("models without a token must fail")
@@ -210,3 +210,14 @@ def test_stream_sends_keepalive_while_waiting(monkeypatch):
     finally:
         srv.shutdown()
         loop.call_soon_threadsafe(loop.stop)
+
+
+def test_model_selects_the_knowledge_base_scope():
+    from rag.api import parse_chat, validate
+    msgs = [{"role": "user", "content": "SEV1 要多快 ack？"}]
+    inp, _, model = parse_chat(json.dumps({"model": "handbook-rag", "messages": msgs}).encode())
+    assert model == "handbook-rag" and inp.scope == ["handbook/"]
+    assert parse_chat(json.dumps({"messages": msgs}).encode())[0].scope == []   # notes-rag = everything
+    assert validate({"question": "x", "model": "platform-rag"}).scope == ["platform-docs/", "runbooks/"]
+    with pytest.raises(BadRequest):
+        validate({"question": "x", "model": "gpt-4o"})

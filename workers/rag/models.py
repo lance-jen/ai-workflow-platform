@@ -37,6 +37,10 @@ class AskInput:
     # retrieval searches with both; helps paraphrased questions. Vector retrieval only.
     # On by default since the 2026-12-15 eval (docs/rag.md): correct 0.98 -> 1.00, no regressions.
     rewrite: bool = True
+    # Knowledge-base scope: path prefixes to search (e.g. ["handbook/"]); empty = the whole index.
+    # rag-api maps its model names to scopes (rag/api.py MODELS). Added 2026-12-17 after the golden
+    # set showed generic study notes outranking the company handbook (docs/rag.md).
+    scope: list[str] = field(default_factory=list)
 
 
 @dataclass

@@ -4,12 +4,14 @@ Each request starts one AskWorkflow on Temporal, so the answer keeps everything 
 retries, the refusal gate, citations, encrypted history, and one trace from the caller down.
 
   POST /v1/ask   Authorization: Bearer <RAG_API_TOKEN>
-                 {"question": "...", "top_k": 6, "hybrid": false, "rewrite": true}
+                 {"question": "...", "top_k": 6, "hybrid": false, "rewrite": true, "model": "notes-rag"}
                  or the same fields form-encoded (application/x-www-form-urlencoded).
                  ?format=markdown returns the answer and its sources as Markdown; default JSON.
 
   OpenAI-compatible, for Open WebUI (deploy/platform/open-webui) and any OpenAI client:
-  GET  /v1/models             one model, "notes-rag"
+  GET  /v1/models             one model per knowledge base (MODELS): notes-rag searches the
+                              whole index, handbook-rag the company handbook, platform-rag the
+                              platform docs and runbooks
   POST /v1/chat/completions   the last user message is the question (single turn: retrieval
                               does not use earlier turns); "stream": true gets Server-Sent
                               Events with keep-alive comments while the workflow runs, then
@@ -47,7 +49,15 @@ tracer = trace.get_tracer("rag.api")
 MAX_BODY = 16 * 1024
 MAX_QUESTION = 2000
 MAX_TOP_K = 12
-MODEL_ID = "notes-rag"
+MODEL_ID = "notes-rag"  # default
+# Model name -> knowledge-base scope (AskInput.scope: path prefixes; [] = the whole index).
+# A scoped assistant cannot be outranked by unrelated documents: on the golden set, generic study
+# notes on incidents and security outranked the company handbook (docs/rag.md, 2026-12-17).
+MODELS: dict[str, list[str]] = {
+    "notes-rag": [],
+    "handbook-rag": ["handbook/"],
+    "platform-rag": ["platform-docs/", "runbooks/"],
+}
 KEEPALIVE = 10.0  # seconds between SSE comments while the workflow runs
 
 Ask = Callable[[AskInput], Awaitable[AskResult]]
@@ -67,6 +77,8 @@ def parse_form(body: bytes) -> dict:
     for flag in ("hybrid", "rewrite"):
         if flag in form:
             data[flag] = form[flag].lower() in ("1", "true", "yes", "on")
+    if "model" in form:
+        data["model"] = form["model"]
     return data
 
 
@@ -101,7 +113,10 @@ def validate(data: dict) -> AskInput:
     rewrite = data.get("rewrite", AskInput.rewrite)
     if not isinstance(rewrite, bool):
         raise BadRequest("rewrite must be true or false")
-    return AskInput(q.strip(), top_k=top_k, hybrid=hybrid, rewrite=rewrite)
+    model = data.get("model", MODEL_ID)
+    if model not in MODELS:
+        raise BadRequest(f"unknown model; this API serves {', '.join(MODELS)}")
+    return AskInput(q.strip(), top_k=top_k, hybrid=hybrid, rewrite=rewrite, scope=list(MODELS[model]))
 
 
 def _text(content) -> str:
@@ -114,35 +129,35 @@ def _text(content) -> str:
     return ""
 
 
-def parse_chat(body: bytes) -> tuple[AskInput, bool]:
-    """An OpenAI chat request -> (question, stream). Only the last user message is used."""
+def parse_chat(body: bytes) -> tuple[AskInput, bool, str]:
+    """An OpenAI chat request -> (question, stream, model). Only the last user message is used."""
     try:
         data = json.loads(body or b"{}")
     except json.JSONDecodeError as e:
         raise BadRequest("body is not JSON") from e
     if not isinstance(data, dict):
         raise BadRequest("body must be a JSON object")
-    if data.get("model", MODEL_ID) != MODEL_ID:
-        raise BadRequest(f"unknown model; this API serves {MODEL_ID!r} only")
+    model = data.get("model", MODEL_ID)
     messages = data.get("messages")
     if not isinstance(messages, list):
         raise BadRequest("messages must be a list")
     users = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"]
     if not users:
         raise BadRequest("no user message")
-    return validate({"question": _text(users[-1].get("content"))}), data.get("stream") is True
+    inp = validate({"question": _text(users[-1].get("content")), "model": model})
+    return inp, data.get("stream") is True, model
 
 
-def completion(r: AskResult, cid: str, created: int) -> dict:
-    return {"id": cid, "object": "chat.completion", "created": created, "model": MODEL_ID,
+def completion(r: AskResult, cid: str, created: int, model: str = MODEL_ID) -> dict:
+    return {"id": cid, "object": "chat.completion", "created": created, "model": model,
             "choices": [{"index": 0, "finish_reason": "stop",
                          "message": {"role": "assistant", "content": to_markdown(r)}}],
             "usage": {"prompt_tokens": r.input_tokens, "completion_tokens": r.output_tokens,
                       "total_tokens": r.input_tokens + r.output_tokens}}
 
 
-def chunk(cid: str, created: int, delta: dict, finish: str | None = None) -> bytes:
-    body = {"id": cid, "object": "chat.completion.chunk", "created": created, "model": MODEL_ID,
+def chunk(cid: str, created: int, delta: dict, finish: str | None = None, model: str = MODEL_ID) -> bytes:
+    body = {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
     return f"data: {json.dumps(body, ensure_ascii=False)}\n\n".encode()
 
@@ -196,7 +211,7 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
                     self._error(401, "missing or wrong bearer token")
                     return
                 self._send(200, json.dumps({"object": "list", "data": [
-                    {"id": MODEL_ID, "object": "model", "created": 0, "owned_by": "aiops"}]}))
+                    {"id": m, "object": "model", "created": 0, "owned_by": "aiops"} for m in MODELS]}))
             else:
                 self._error(404, "not found")
 
@@ -252,7 +267,7 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
             if isinstance(body, int):
                 return body
             try:
-                inp, stream = parse_chat(body)
+                inp, stream, model = parse_chat(body)
             except BadRequest as e:
                 return self._error(400, str(e))
             cid, created = f"chatcmpl-{uuid.uuid4().hex}", int(time.time())
@@ -263,7 +278,7 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
                 except Exception as e:
                     log.warning("chat failed: %s", type(e).__name__)
                     return self._error(502, f"workflow failed: {type(e).__name__}")
-                return self._send(200, json.dumps(completion(r, cid, created), ensure_ascii=False))
+                return self._send(200, json.dumps(completion(r, cid, created, model), ensure_ascii=False))
             # SSE over HTTP/1.0: no Content-Length, the connection closes after [DONE].
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -288,8 +303,8 @@ def make_handler(ask: Ask, token: str, loop: asyncio.AbstractEventLoop, timeout:
                 log.warning("chat failed: %s", type(e).__name__)
                 text, code = f"workflow failed: {type(e).__name__}", 502
             try:
-                self.wfile.write(chunk(cid, created, {"role": "assistant", "content": text}))
-                self.wfile.write(chunk(cid, created, {}, "stop"))
+                self.wfile.write(chunk(cid, created, {"role": "assistant", "content": text}, model=model))
+                self.wfile.write(chunk(cid, created, {}, "stop", model=model))
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):

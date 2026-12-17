@@ -1,0 +1,291 @@
+# Golden dataset: the fictional company handbook (corpus/handbook, prefix "handbook") and the
+# platform docs (docs/, prefix "platform-docs").
+#
+# Unlike questions.yaml (topic regexes over the study notes), every answer here is hand-labelled:
+#   sources    acceptable source files (any one is a retrieval hit), as stored in the index
+#   groups     cross-document questions: one list per document the answer needs
+#   facts      what a correct answer must say; each item is "alt1|alt2|..." and matches when any
+#              alternative appears in the answer (spaces and case ignored). tests/test_golden.py
+#              checks that every fact really is in at least one of the listed sources.
+#   reference  the reference answer, for people reading the experiment in Phoenix
+# out_of_scope questions sound like the handbook or platform but are not covered: the assistant
+# must refuse (at the score gate, or by saying the documents do not cover it).
+#
+# Run: uv run --group eval python -m eval.run_eval --set golden
+in_scope:
+  # ---- handbook: basic (the question uses the document's own terms)
+  - id: hb-sev1-response
+    question: SEV1 事故的回應時限是什麼？
+    sources: [handbook/incident-management.md]
+    facts: ['5 分鐘|5分鐘|5 min', '15 分鐘|15分鐘|15 min', '30 分鐘|30分鐘|30 min']
+    reference: 5 分鐘內 ack，15 分鐘內指派 IC 並開 war room，每 30 分鐘更新狀態頁，30 分鐘內通知 VP Engineering。
+  - id: hb-sev-levels
+    question: 怎麼判斷事故是 SEV1 還是 SEV2？
+    sources: [handbook/incident-management.md]
+    facts: ['25%', '5%']
+    reference: SEV1 是核心交易全面中斷、超過 25% 使用者受影響或疑似資料外洩；SEV2 是部分降級、單一 AZ 中斷或 5%–25% 使用者受影響。不確定時先開高一級。
+  - id: hb-ic-role
+    question: Incident Commander 負責什麼？可以自己動手修嗎？
+    sources: [handbook/incident-management.md]
+    facts: ['指揮|決策|direct|decide']
+    reference: IC 負責指揮與決策、分派工作、決定嚴重等級與結束時間，不親自動手修復。
+  - id: hb-postmortem-deadline
+    question: 哪些事故一定要寫 postmortem？要在多久內完成？
+    sources: [handbook/incident-management.md]
+    facts: ['SEV1', 'SEV2', '5 個工作天|5個工作天|五個工作天|5 working days']
+    reference: SEV1、SEV2 一定要寫（耗掉超過 20% 錯誤預算的事故也要），草稿在事故結束後 5 個工作天內完成。
+  - id: hb-p0-action
+    question: Postmortem 的 P0 action item 要在多久內完成？
+    sources: [handbook/incident-management.md]
+    facts: ['30 天|30天|30 days']
+    reference: P0 action item 必須在 30 天內完成。
+  - id: hb-cab
+    question: CAB 什麼時候開會？高風險變更要在什麼時候前提交？
+    sources: [handbook/change-management.md]
+    facts: ['週二|星期二|Tuesday', '週四|星期四|Thursday', '14:00', '17:00']
+    reference: 每週二、四 14:00 開會；高風險變更要在開會前一個工作日 17:00 前提交。
+  - id: hb-deploy-window
+    question: Production 的部署時段是什麼時候？
+    sources: [handbook/change-management.md]
+    facts: ['週一|星期一|Monday', '週四|星期四|Thursday', '10:00', '17:00']
+    reference: 週一到週四 10:00–17:00（台北時間）；週五 14:00 後與週末不部署，緊急變更除外。
+  - id: hb-freeze
+    question: 公司的封版期有哪些？
+    sources: [handbook/change-management.md]
+    facts: ['最後 2 個工作日|最後2個工作日|最後兩個工作日|last two working days', '11 月|11月|November', '春節|Lunar New Year']
+    reference: 每月最後 2 個工作日、雙 11（11/1–11/12）、農曆春節前後各 3 個工作日；封版期只允許緊急變更。
+  - id: hb-emergency-change
+    question: 緊急變更要由誰核准？事後要補做什麼？
+    sources: [handbook/change-management.md]
+    facts: ['Incident Commander|IC', '24 小時|24小時|24 hours', 'CAB']
+    reference: 由 Incident Commander 口頭核准，24 小時內補開 change ticket，並在下一次 CAB 追認。
+  - id: hb-oncall-escalation
+    question: 值班的 page 一直沒人確認時，會怎麼升級？
+    sources: [handbook/oncall-policy.md]
+    facts: ['10 分鐘|10分鐘|10 min', 'secondary', '20 分鐘|20分鐘|20 min', 'Engineering Manager|工程經理']
+    reference: primary 10 分鐘未確認 page secondary，20 分鐘 page Engineering Manager，30 分鐘 page 部門主管。
+  - id: hb-oncall-pay
+    question: 值班津貼是多少？
+    sources: [handbook/oncall-policy.md]
+    facts: ['3,000|3000', '1,500|1500']
+    reference: primary 每週 NT$3,000，secondary 每週 NT$1,500。
+  - id: hb-handover
+    question: 值班交接單要寫哪些內容？貼在哪裡？
+    sources: [handbook/oncall-policy.md]
+    facts: ['silence|靜音', '#oncall-handover']
+    reference: 進行中的事故、靜音中的告警與到期時間、已知風險、待追蹤事項，貼在 #oncall-handover。
+  - id: hb-slo-tiers
+    question: Tier-1 服務的可用性 SLO 是多少？28 天的錯誤預算有多少？
+    sources: [handbook/slo-policy.md]
+    facts: ['99.95', '20 分鐘|20分鐘|20 min']
+    reference: Tier-1 是 99.95%，28 天錯誤預算約 20 分鐘。
+  - id: hb-budget-exhausted
+    question: 錯誤預算用完之後會怎樣？誰可以解除？
+    sources: [handbook/slo-policy.md]
+    facts: ['feature freeze|功能凍結', 'SRE lead']
+    reference: 進入 feature freeze，只允許可靠性修復與安全修補，直到預算恢復為正；解除需 SRE lead 同意。
+  - id: hb-burn-rate
+    question: SLO burn rate 告警的門檻是多少？
+    sources: [handbook/slo-policy.md]
+    facts: ['14.4', '6 倍|6倍|6x']
+    reference: 1h/5m 視窗 14.4 倍 page；6h/30m 視窗 6 倍 page；3 天視窗 1 倍開 ticket。
+  - id: hb-image-tag
+    question: 部署時可以用 latest tag 的 image 嗎？
+    sources: [handbook/deployment-standards.md]
+    facts: ['digest']
+    reference: 不行，image 必須以 digest 釘住，禁止 latest。
+  - id: hb-replicas
+    question: Tier-1 服務在 production 至少要幾個 replica？
+    sources: [handbook/deployment-standards.md]
+    facts: ['3 個|3個|三個|3 replicas', 'Availability Zone|AZ']
+    reference: 至少 3 個 replica，分散在 3 個 Availability Zone；Tier-2 至少 2 個，並要有 PodDisruptionBudget。
+  - id: hb-canary
+    question: Tier-1 服務的 canary 發布比例和自動回滾條件是什麼？
+    sources: [handbook/deployment-standards.md]
+    facts: ['5%', '25%', '50%', '1%']
+    reference: 5% → 25% → 50% → 100%，每階段至少 10 分鐘；錯誤率 > 1%、p99 比基準高 30% 或 burn rate > 2 倍就自動回滾。
+  - id: hb-kubectl-prod
+    question: 可以直接用 kubectl edit 修改 production 嗎？
+    sources: [handbook/deployment-standards.md]
+    facts: ['Argo CD', '24 小時|24小時|24 hours']
+    reference: 不行，production 變更一律經 Argo CD；break-glass 例外，但 24 小時內要補 PR。
+  - id: hb-data-classes
+    question: 公司的資料分成哪幾個等級？
+    sources: [handbook/security-policy.md]
+    facts: ['Public|公開', 'Internal|內部', 'Confidential|機密', 'Restricted|極機密']
+    reference: 公開、內部、機密（PII、合約、財報）、極機密（卡號、密碼、金鑰、身分證字號）。
+  - id: hb-jit
+    question: Production 存取權限一次最長可以多久？
+    sources: [handbook/security-policy.md]
+    facts: ['8 小時|8小時|8 hours', 'JIT|just-in-time']
+    reference: 透過 JIT 申請，每次最長 8 小時，到期自動收回。
+  - id: hb-secret-leak
+    question: Secret 外洩時要怎麼處理？
+    sources: [handbook/security-policy.md]
+    facts: ['1 小時|1小時|1 hour|一小時', 'security@ridgehawk.example', 'SEV2']
+    reference: 1 小時內撤銷並輪替，寄信到 security@ridgehawk.example、在 #sec-incident 通報，開 SEV2（涉及 Restricted 則 SEV1）。
+  - id: hb-vuln-sla
+    question: Critical 弱點要在幾天內修補？
+    sources: [handbook/security-policy.md]
+    facts: ['7 天|7天|7 days', '72 小時|72小時|72 hours']
+    reference: 7 天；已有公開 exploit 的 Critical 要在 72 小時內修補。
+  - id: hb-mfa
+    question: MFA 可以用簡訊驗證碼嗎？
+    sources: [handbook/security-policy.md]
+    facts: ['硬體金鑰|hardware key', 'authenticator']
+    reference: 不行，只接受硬體金鑰或 authenticator app。
+  - id: hb-ai-external
+    question: 可以把客戶個資貼到外部的 AI 服務嗎？
+    sources: [handbook/ai-usage-policy.md]
+    facts: ['Confidential|機密']
+    reference: 不行，客戶個資屬於 Confidential，不得輸入外部 AI；Restricted 資料在任何 AI 工具都禁止。
+  - id: hb-ai-budget
+    question: 每個團隊的 LiteLLM key 預設月預算是多少？
+    sources: [handbook/ai-usage-policy.md]
+    facts: ['50']
+    reference: 每個團隊一把 key，預設月預算 US$50，提高需主管核准。
+  - id: hb-ai-label
+    question: 有 AI 產生程式碼的 PR 要加什麼 label？
+    sources: [handbook/ai-usage-policy.md]
+    facts: ['ai-assisted']
+    reference: 加上 ai-assisted label，並經人工 code review。
+  - id: hb-onboard-training
+    question: 新人的資安訓練要在幾天內完成？
+    sources: [handbook/onboarding.md]
+    facts: ['7 天|7天|7 days']
+    reference: 到職 7 天內，逾期帳號會被限制為只能用 email 與 Slack。
+  - id: hb-onboard-prod
+    question: 新人什麼時候可以申請 production 唯讀權限？
+    sources: [handbook/onboarding.md]
+    facts: ['30 天|30天|30 days']
+    reference: 到職滿 30 天後；寫入權限一律透過 JIT。
+  # ---- handbook: paraphrase (no document keywords)
+  - id: para-hb-new-oncall
+    kind: paraphrase
+    question: 我剛進公司一個月，可以自己一個人接半夜的告警電話嗎？
+    sources: [handbook/oncall-policy.md, handbook/onboarding.md]
+    facts: ['60 天|60天|60 days', 'shadow']
+    reference: 不行，要到職滿 60 天並完成 2 次 shadow 值班後才能排 primary。
+  - id: para-hb-friday
+    kind: paraphrase
+    question: 星期五傍晚想把新版本推上線，可以嗎？
+    sources: [handbook/change-management.md]
+    facts: ['14:00']
+    reference: 不行，週五 14:00 之後不部署 production，緊急變更除外。
+  - id: para-hb-budget
+    kind: paraphrase
+    question: 我們服務這個月的可靠度額度都花光了，還能繼續上新功能嗎？
+    sources: [handbook/slo-policy.md]
+    facts: ['凍結|freeze']
+    reference: 不行，錯誤預算用完進入 feature freeze，只能做可靠性與安全修補。
+  - id: para-hb-laptop
+    kind: paraphrase
+    question: 公司筆電在捷運上弄丟了，我該怎麼辦？
+    sources: [handbook/security-policy.md]
+    facts: ['1 小時|1小時|1 hour|一小時']
+    reference: 1 小時內通報 IT 與資訊安全部。
+  # ---- handbook: English
+  - id: en-hb-status-page
+    kind: english
+    question: How often must the status page be updated during a SEV1 incident?
+    sources: [handbook/incident-management.md]
+    facts: ['30']
+    reference: Every 30 minutes, by the Communications Lead.
+  - id: en-hb-agent-approval
+    kind: english
+    question: Can an AI agent restart a production service without human approval?
+    sources: [handbook/ai-usage-policy.md]
+    facts: ['approv|核准']
+    reference: No. Production write actions need human approval and the agent picks only from a predefined action list.
+  - id: en-hb-cab
+    kind: english
+    question: When does the Change Advisory Board meet?
+    sources: [handbook/change-management.md]
+    facts: ['Tuesday|週二|星期二', 'Thursday|週四|星期四']
+    reference: Every Tuesday and Thursday at 14:00.
+  # ---- handbook: cross-document
+  - id: x-hb-leak-incident
+    kind: cross
+    question: API key 外洩時要在多久內撤銷？要開幾級事故？那個等級要在幾分鐘內確認？
+    groups: [[handbook/security-policy.md, handbook/ai-usage-policy.md], [handbook/incident-management.md]]
+    facts: ['1 小時|1小時|1 hour|一小時', 'SEV2', '15 分鐘|15分鐘|15 min']
+    reference: 1 小時內撤銷並輪替、開 SEV2；SEV2 要在 15 分鐘內確認、30 分鐘內指派 IC。
+  - id: x-hb-freezes
+    kind: cross
+    question: 封版期和錯誤預算用完造成的功能凍結有什麼不同？
+    groups: [[handbook/change-management.md], [handbook/slo-policy.md]]
+    facts: ['全公司|company-wide', '緊急變更|emergency']
+    reference: 封版期是全公司、依日曆，只允許緊急變更；功能凍結只針對預算用完的服務，只允許可靠性與安全修補，到預算恢復為止。
+  # ---- platform docs
+  - id: pf-notes-rag
+    question: 在 Open WebUI 要選哪個模型才能問文件？
+    sources: [platform-docs/user-guide.md, platform-docs/open-webui.md, platform-docs/overview.md,
+              platform-docs/demo.md, platform-docs/architecture.md, platform-docs/adr/0005-open-webui-replaces-dify.md]
+    facts: ['notes-rag']
+    reference: 選 notes-rag；qwen3-8b 是一般聊天，不查文件。
+  - id: pf-refusal
+    question: RAG 回答「筆記中沒有找到相關內容」是什麼意思？
+    sources: [platform-docs/user-guide.md, platform-docs/rag.md]
+    facts: ['0.55|min_score|門檻']
+    reference: 最相關片段的分數低於 min_score（0.55），系統不呼叫 LLM、直接拒答；可換個問法或先匯入文件。
+  - id: pf-admin-password
+    question: 怎麼取得 Open WebUI 的管理員密碼？
+    sources: [platform-docs/user-guide.md, platform-docs/open-webui.md, platform-docs/access.md]
+    facts: ['copy-secret.sh']
+    reference: 執行 scripts/copy-secret.sh open-webui open-webui-credentials WEBUI_ADMIN_PASSWORD，密碼複製到剪貼簿，60 秒後清除。
+  - id: pf-ingest
+    question: 要怎麼把新的 Markdown 文件匯入 RAG？
+    sources: [platform-docs/user-guide.md, platform-docs/rag.md, platform-docs/overview.md]
+    facts: ['ingest', 'git']
+    reference: 先 git add，再跑 uv run python -m rag.cli ingest <資料夾> --prefix <名稱>（可先加 --dry-run）。
+  - id: pf-ollama-approval
+    question: 重啟 Ollama 的請求可以在 Slack 上核准嗎？
+    sources: [platform-docs/user-guide.md, platform-docs/mcp.md, platform-docs/chatops.md]
+    facts: ['核准頁|approval page']
+    reference: 不行，request_restart_ollama 只能在核准頁核准；Slack 只能核准 restart_deployment 與 delete_pod。
+  - id: pf-approval-timeout
+    question: 分流 agent 等人核准最多會等多久？
+    sources: [platform-docs/user-guide.md, platform-docs/triage-agent.md]
+    facts: ['4 小時|4小時|4 hours']
+    reference: 最多 4 小時，逾時就結束不執行；告警先解除也會結束。
+  - id: pf-opencode-401
+    question: OpenCode 連 MCP server 回 401 要怎麼處理？
+    sources: [platform-docs/user-guide.md, platform-docs/mcp.md]
+    facts: ['standalone|service stop']
+    reference: 通常是連到舊的共用背景 server：opencode service stop 後重新執行 scripts/opencode.sh（已使用 --standalone）。
+  - id: pf-chaos
+    question: 要怎麼製造故障來練習分流 agent？
+    sources: [platform-docs/user-guide.md, platform-docs/triage-agent.md, platform-docs/demo.md, platform-docs/chatops.md]
+    facts: ['chaos.sh']
+    reference: 執行 scripts/chaos.sh crash（或 stuck、errors、oom），練習完用 scripts/chaos.sh reset 復原。
+  - id: en-pf-rotate-key
+    kind: english
+    question: How do I rotate a LiteLLM virtual key?
+    sources: [platform-docs/user-guide.md, platform-docs/rag.md, platform-docs/security.md]
+    facts: ['litellm-key.sh', '--force']
+    reference: Run scripts/litellm-key.sh with the same alias and --force; it re-issues the key and seals it.
+out_of_scope:
+  - id: oos-hb-leave
+    kind: near-miss
+    corpus: handbook
+    question: Ridgehawk Cloud 的員工一年有幾天年假？
+  - id: oos-hb-travel
+    kind: near-miss
+    corpus: handbook
+    question: 出差的住宿補助上限是多少？
+  - id: oos-hb-vpn
+    kind: near-miss
+    corpus: handbook
+    question: 公司的 VPN 要怎麼設定？
+  - id: oos-hb-bonus
+    kind: near-miss
+    corpus: handbook
+    question: 工程師的年終獎金怎麼計算？
+  - id: oos-pf-gpu
+    kind: near-miss
+    corpus: platform-docs
+    question: 平台要怎麼加 GPU 節點來跑 vLLM？
+  - id: oos-hb-parking
+    kind: near-miss
+    corpus: handbook
+    question: 台北辦公室的停車位要怎麼申請？

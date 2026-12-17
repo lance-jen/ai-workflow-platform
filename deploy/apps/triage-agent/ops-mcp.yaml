@@ -57,7 +57,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: mcp
-          image: aiops/rag-worker:0.1.25
+          image: aiops/rag-worker:0.1.26
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "ops.mcp_server"]
           ports:

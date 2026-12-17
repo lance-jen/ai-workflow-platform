@@ -17,3 +17,10 @@ def test_clean_rejects_empty_or_echo_and_caps_length():
 def test_merge_hits_keeps_best_score_per_chunk():
     a1, a2, b = Hit("a.md", "A", "t", 0.6), Hit("a.md", "A", "t", 0.8), Hit("b.md", "B", "u", 0.7)
     assert [(h.path, h.score) for h in merge_hits([a1, b, a2])] == [("a.md", 0.8), ("b.md", 0.7)]
+
+
+def test_like_patterns_escape_and_default_to_everything():
+    from rag.activities import like_patterns
+    assert like_patterns([]) == ["%"] and like_patterns([""]) == ["%"]
+    assert like_patterns(["handbook/", "platform-docs/"]) == ["handbook/%", "platform-docs/%"]
+    assert like_patterns(["a_b%/"]) == ["a\\_b\\%/%"]

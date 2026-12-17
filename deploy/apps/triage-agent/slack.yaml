@@ -38,7 +38,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: bot
-          image: aiops/rag-worker:0.1.25
+          image: aiops/rag-worker:0.1.26
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "triage.slack"]
           env:

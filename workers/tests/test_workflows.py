@@ -19,7 +19,7 @@ def stubs(top_score: float, reject: bool = False):
     @activity.defn(name="retrieve")
     async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
                        keyword_boost: float = 0.0, hybrid: bool = False,
-                       alt_query: str = "") -> Retrieval:
+                       alt_query: str = "", path_prefix: str = "", scope: list[str] | None = None) -> Retrieval:
         calls.append("retrieve")
         return Retrieval(hits=[
             Hit("a.md", "A", "alpha", top_score),
@@ -118,9 +118,11 @@ def rewrite_stubs(top_score: float, rewritten: str | None):
 
     @activity.defn(name="retrieve")
     async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
-                       keyword_boost: float = 0.0, hybrid: bool = False, alt_query: str = "") -> Retrieval:
+                       keyword_boost: float = 0.0, hybrid: bool = False, alt_query: str = "",
+                       path_prefix: str = "", scope: list[str] | None = None) -> Retrieval:
         calls.append("retrieve")
         seen["alt"] = alt_query
+        seen["scope"] = scope
         return Retrieval(hits=[Hit("a.md", "A", "alpha", top_score)], best_score=top_score)
 
     @activity.defn(name="generate")
@@ -136,7 +138,7 @@ async def test_rewrite_adds_a_search_query_but_answers_the_original(env):
     acts, seen = rewrite_stubs(0.8, "PodDisruptionBudget drain")
     r = await run(env, AskInput("維護時怎麼保留副本？", rewrite=True), acts)
     assert calls == ["rewrite", "retrieve", "generate"]
-    assert seen == {"alt": "PodDisruptionBudget drain", "gen_question": "維護時怎麼保留副本？"}
+    assert seen == {"alt": "PodDisruptionBudget drain", "scope": [], "gen_question": "維護時怎麼保留副本？"}
     assert r.search_query == "PodDisruptionBudget drain"
 
 
@@ -152,3 +154,9 @@ async def test_rewrite_can_be_turned_off_and_is_skipped_for_hybrid(env):
     assert "rewrite" not in calls
     await run(env, AskInput("q", rewrite=True, hybrid=True), acts)
     assert "rewrite" not in calls
+
+
+async def test_scope_reaches_retrieval(env):
+    acts, seen = rewrite_stubs(0.8, "x")
+    await run(env, AskInput("SEV1 要多快 ack？", scope=["handbook/"]), acts)
+    assert seen["scope"] == ["handbook/"]

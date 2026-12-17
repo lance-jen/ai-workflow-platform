@@ -1,0 +1,4 @@
+# runbooks/ is ingested on its own under the "runbooks" prefix (the triage agent searches it).
+runbooks/
+# Dify was removed on 2026-12-17; the page is kept for history only.
+dify.md

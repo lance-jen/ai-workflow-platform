@@ -101,6 +101,20 @@ proxy_config:
         mode: chat
         input_cost_per_token: 0.0000001545
         output_cost_per_token: 0.000000618
+    - model_name: qwen3-8b-32k           # long prompts (e.g. Claude Desktop third-party inference)
+      # Same weights with a 32k window: the KV cache grows to ~4.7 GB (16 GB Mac mini), and switching
+      # between this and the 8k aliases makes Ollama reload the model (a few seconds).
+      litellm_params:
+        model: ollama_chat/qwen3:8b
+        api_base: http://ollama.ai-platform.svc.cluster.local:11434
+        num_ctx: 32768
+        think: false
+        timeout: 600
+      model_info:
+        mode: chat
+        max_input_tokens: 32768
+        input_cost_per_token: 0.0000001545
+        output_cost_per_token: 0.000000618
     - model_name: bge-m3
       litellm_params:
         model: ollama/bge-m3

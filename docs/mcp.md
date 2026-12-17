@@ -28,6 +28,9 @@ flowchart LR
   ANS -->|"SSH, allow-listed playbook"| MINI["Mac mini (Ollama)"]
 ```
 
+**實測 · Verified (2026-12-17)：** MCP `request_delete_pod`（client opencode）→ 05:53:05 分流 run `ops-opencode-249668408cac` 開始、蒐證 7 項、Slack 卡片 → 05:53:15 在 Slack 核准（oncall-1）→ Pod 刪除重建 → 05:54:16 驗證通過，`remediated`。`host_health` 經 Ansible 從叢集 SSH 到 Mac mini，四項檢查全過。
+MCP `request_delete_pod` (client opencode) → triage run `ops-opencode-249668408cac` started at 05:53:05, 7 evidence items, Slack card → approved in Slack at 05:53:15 (oncall-1) → Pod deleted and recreated → verified at 05:54:16, `remediated`. `host_health` ran over SSH from the cluster to the Mac mini via Ansible; all four checks passed.
+
 ---
 
 ## 2. 工具 · Tools

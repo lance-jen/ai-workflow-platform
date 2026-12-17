@@ -143,6 +143,32 @@ spec:
   privateKey: { algorithm: ECDSA, size: 256 }
   issuerRef: { kind: ClusterIssuer, name: temporal-ca }
 ---
+# Ops MCP server (deploy/apps/triage-agent/ops-mcp.yaml): starts request runs, queries status.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ops-mcp-temporal-client
+  namespace: apps
+spec:
+  secretName: ops-mcp-temporal-client-tls
+  commonName: ops-mcp
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
+# Ansible worker (deploy/apps/triage-agent/ops-ansible.yaml): queue ops-ansible.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ops-ansible-temporal-client
+  namespace: apps
+spec:
+  secretName: ops-ansible-temporal-client-tls
+  commonName: ops-ansible
+  usages: [client auth, digital signature, key encipherment]
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: temporal-ca }
+---
 # The CLI, ingest and eval scripts on this Mac. scripts/temporal-client-cert.sh copies it to
 # ~/.config/aiops-ca/temporal/ (mode 600).
 apiVersion: cert-manager.io/v1

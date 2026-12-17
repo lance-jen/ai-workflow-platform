@@ -6,6 +6,11 @@ from dataclasses import dataclass, field
 RUNTIME_ACTIONS = ("restart_deployment", "delete_pod")          # done through the K8s API
 CONFIG_ACTIONS = ("rollback_deployment", "raise_memory_limit")  # done through a GitOps PR
 ACTIONS = RUNTIME_ACTIONS + CONFIG_ACTIONS + ("escalate",)
+# Done by an allow-listed Ansible playbook on a host outside the cluster (ops/ansible.py). Never
+# in ACTIONS: the LLM cannot propose them; only a person can request one, through the MCP server.
+HOST_ACTIONS = ("restart_ollama",)
+HOST_PLAYBOOKS = {"restart_ollama": "ollama-restart"}   # action -> playbook that performs it
+HEALTH_PLAYBOOKS = {"ollama-host": "ollama-health"}     # host -> read-only playbook (evidence, verify)
 
 
 @dataclass
@@ -29,6 +34,7 @@ class Target:
     deployment: str = ""
     pod: str = ""
     last_remediation_at: str = ""   # from the Deployment's pod-template annotation
+    host: str = ""                  # host actions only: the Ansible inventory name, e.g. ollama-host
 
 
 @dataclass
@@ -91,9 +97,28 @@ class RemediationResult:
 
 
 @dataclass
+class PlaybookResult:
+    playbook: str
+    check: bool                # ran with --check: nothing on the host changed
+    ok: bool                   # no failed or unreachable task
+    changed: bool
+    summary: str               # one line per task
+    output: str = ""           # clipped task output, already redacted
+
+
+@dataclass
 class Verification:
     cleared: bool
     detail: str
+
+
+@dataclass
+class OpsRequest:
+    """A person asked for an action through the ops MCP server (ops/mcp_server.py). The run skips
+    the LLM diagnosis but keeps everything else: evidence, policy, approval, action, verification."""
+    requester: str             # MCP client name, from the token that matched; never typed in
+    action: str                # one of RUNTIME_ACTIONS or HOST_ACTIONS
+    reason: str
 
 
 @dataclass
@@ -103,6 +128,7 @@ class TriageInput:
     verify_delay_s: int = 300
     use_llm: bool = True       # False: evidence-only report (milestone M1, and tests)
     notify: bool = False       # post an approval card to Slack (TRIAGE_NOTIFY=slack on triage-api)
+    request: OpsRequest | None = None   # set by the MCP server; None for alerts
 
 
 @dataclass

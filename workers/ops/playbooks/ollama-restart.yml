@@ -1,0 +1,17 @@
+# Changes the host: runs only after a person approved restart_ollama (triage/workflows.py).
+# With --check the restart task is skipped and the API check still reads.
+- name: Restart Ollama
+  hosts: ollama-host
+  gather_facts: false
+  tasks:
+    - name: restart the ollama brew service
+      ansible.builtin.command: /opt/homebrew/bin/brew services restart ollama
+    - name: wait for the API
+      ansible.builtin.uri:
+        url: http://127.0.0.1:11434/api/version
+        timeout: 5
+      register: api
+      until: api.status == 200
+      retries: 20
+      delay: 3
+      check_mode: false

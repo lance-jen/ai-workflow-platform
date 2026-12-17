@@ -16,8 +16,9 @@ from temporalio.exceptions import ActivityError
 with workflow.unsafe.imports_passed_through():
     from rag.models import Retrieval
 
-    from . import ACT_QUEUE, NOTIFY_QUEUE, RAG_QUEUE, READ_QUEUE
-    from .models import (Approval, Diagnosis, PolicyDecision, RemediationResult, Runbook, TriageContext,
+    from . import ACT_QUEUE, ANSIBLE_QUEUE, NOTIFY_QUEUE, RAG_QUEUE, READ_QUEUE
+    from .models import (HEALTH_PLAYBOOKS, HOST_ACTIONS, HOST_PLAYBOOKS, Approval, Diagnosis, Evidence,
+                         PlaybookResult, PolicyDecision, RemediationResult, Runbook, Target, TriageContext,
                          TriageInput, TriageResult, Verification)
     from .policy import check_policy, enforce_diagnosis
     from .report import render
@@ -28,6 +29,9 @@ _READ = dict(task_queue=READ_QUEUE, start_to_close_timeout=timedelta(minutes=2),
 # Slack is a convenience, never a dependency: a missing or failing notifier times out quietly.
 _NOTIFY = dict(task_queue=NOTIFY_QUEUE, schedule_to_close_timeout=timedelta(minutes=2),
                retry_policy=RetryPolicy(maximum_attempts=3))
+# A read-only playbook may retry; one that changes the host runs once (a restart is not idempotent).
+_HEALTH = dict(task_queue=ANSIBLE_QUEUE, schedule_to_close_timeout=timedelta(minutes=3),
+               retry_policy=RetryPolicy(maximum_attempts=2))
 
 
 @workflow.defn
@@ -100,26 +104,40 @@ class TriageWorkflow:
 
     async def _run(self, inp: TriageInput) -> TriageResult:
         self.inp = inp
-        alert = inp.alert
-        self._log(f"{alert.name} fired (since {alert.starts_at})")
+        alert, req = inp.alert, inp.request
+        if req:
+            self._log(f"{req.action} requested by {req.requester}")
+        else:
+            self._log(f"{alert.name} fired (since {alert.starts_at})")
 
-        self.ctx = await workflow.execute_activity("gather_context", alert, result_type=TriageContext, **_READ)
-        self._log(f"gathered {len(self.ctx.items)} evidence items; target "
-                  f"{self.ctx.target.namespace}/{self.ctx.target.deployment or '?'}")
+        if req and req.action in HOST_ACTIONS:
+            self.ctx = await self._host_evidence(alert.labels.get("host", ""))
+            self._log(f"gathered {len(self.ctx.items)} evidence items; target host {self.ctx.target.host or '?'}")
+        else:
+            self.ctx = await workflow.execute_activity("gather_context", alert, result_type=TriageContext, **_READ)
+            self._log(f"gathered {len(self.ctx.items)} evidence items; target "
+                      f"{self.ctx.target.namespace}/{self.ctx.target.deployment or '?'}")
 
-        if not inp.use_llm:
+        if req:
+            # A person chose the action: no LLM, so nothing for enforce_diagnosis to check. The
+            # policy below still applies in full, and so does the approval.
+            self.diag = Diagnosis(
+                summary=f"{req.action} requested by {req.requester} through the ops MCP server",
+                root_cause="not diagnosed: a person asked for this action", evidence=[], runbook_refs=[],
+                confidence="n/a", action=req.action, action_reason=req.reason)
+        elif not inp.use_llm:
             return self._finish("escalated", "evidence-only mode (no LLM)")
+        else:
+            self.runbooks = await self._search_runbooks(alert)
+            self.diag = await workflow.execute_activity(
+                "diagnose", args=[alert, self.ctx, self.runbooks], result_type=Diagnosis,
+                task_queue=READ_QUEUE, start_to_close_timeout=timedelta(minutes=4),
+                retry_policy=RetryPolicy(maximum_attempts=2))
+            self.diag = enforce_diagnosis(self.diag, self.ctx)
+            self._log(f"diagnosis: {self.diag.action} ({self.diag.confidence})"
+                      + (f"; guardrail: {self.diag.overridden}" if self.diag.overridden else ""))
 
-        self.runbooks = await self._search_runbooks(alert)
-        self.diag = await workflow.execute_activity(
-            "diagnose", args=[alert, self.ctx, self.runbooks], result_type=Diagnosis,
-            task_queue=READ_QUEUE, start_to_close_timeout=timedelta(minutes=4),
-            retry_policy=RetryPolicy(maximum_attempts=2))
-        self.diag = enforce_diagnosis(self.diag, self.ctx)
-        self._log(f"diagnosis: {self.diag.action} ({self.diag.confidence})"
-                  + (f"; guardrail: {self.diag.overridden}" if self.diag.overridden else ""))
-
-        self.policy = check_policy(self.diag.action, self.ctx.target, workflow.now())
+        self.policy = check_policy(self.diag.action, self.ctx.target, workflow.now(), requested=req is not None)
         if not self.policy.allowed:
             for r in self.policy.reasons:
                 workflow.metric_meter().create_counter(
@@ -145,19 +163,58 @@ class TriageWorkflow:
             return self._finish("rejected", "")
 
         self.state = "remediating"
-        self.result = await workflow.execute_activity(
-            "remediate", args=[self.diag.action, self.ctx.target, workflow.info().workflow_id],
-            result_type=RemediationResult, task_queue=ACT_QUEUE,
-            start_to_close_timeout=timedelta(minutes=1), retry_policy=RetryPolicy(maximum_attempts=3))
+        if self.diag.action in HOST_ACTIONS:
+            self.result = await self._host_action(self.diag.action, self.ctx.target.host)
+        else:
+            self.result = await workflow.execute_activity(
+                "remediate", args=[self.diag.action, self.ctx.target, workflow.info().workflow_id],
+                result_type=RemediationResult, task_queue=ACT_QUEUE,
+                start_to_close_timeout=timedelta(minutes=1), retry_policy=RetryPolicy(maximum_attempts=3))
         self._log(f"{self.result.action} on {self.result.target}: {self.result.detail}")
 
         self.state = "verifying"
         await workflow.sleep(timedelta(seconds=inp.verify_delay_s))
-        self.verification = await workflow.execute_activity(
-            "verify", args=[alert, self.ctx.target], result_type=Verification, **_READ)
+        if self.diag.action in HOST_ACTIONS:
+            self.verification = await self._host_verify(self.ctx.target.host)
+        else:
+            self.verification = await workflow.execute_activity(
+                "verify", args=[alert, self.ctx.target], result_type=Verification, **_READ)
         self._log(f"verification: {self.verification.detail}")
         # Never a second action: if it did not clear, a human takes over.
         return self._finish("remediated" if self.verification.cleared else "not_cleared", "")
+
+    async def _health(self, host: str) -> PlaybookResult | None:
+        name = HEALTH_PLAYBOOKS.get(host)
+        if not name:
+            return None
+        try:
+            return await workflow.execute_activity("run_playbook", args=[name, True], result_type=PlaybookResult,
+                                                   **_HEALTH)
+        except ActivityError:
+            return None
+
+    async def _host_evidence(self, host: str) -> TriageContext:
+        pb = await self._health(host)
+        text = f"{pb.summary}\n{pb.output}" if pb else "health check could not run (host unreachable or no playbook)"
+        return TriageContext(Target(namespace="", host=host),
+                             [Evidence(f"ansible:{HEALTH_PLAYBOOKS.get(host, 'health')}", f"Health of {host} (Ansible)",
+                                       text[:4000])])
+
+    async def _host_action(self, action: str, host: str) -> RemediationResult:
+        try:
+            pb = await workflow.execute_activity(
+                "run_playbook", args=[HOST_PLAYBOOKS[action], False], result_type=PlaybookResult,
+                task_queue=ANSIBLE_QUEUE, schedule_to_close_timeout=timedelta(minutes=5),
+                retry_policy=RetryPolicy(maximum_attempts=1))
+        except ActivityError as e:
+            return RemediationResult(action, host, False, f"playbook failed: {e.cause or e}")
+        return RemediationResult(action, host, pb.changed, pb.summary if pb.ok else f"playbook failed: {pb.summary}")
+
+    async def _host_verify(self, host: str) -> Verification:
+        pb = await self._health(host)
+        if pb is None:
+            return Verification(False, f"{host}: health check could not run")
+        return Verification(pb.ok, f"{host}: {pb.summary}")
 
     async def _search_runbooks(self, alert) -> list[Runbook]:
         query = f"{alert.name} {alert.annotations.get('summary', '')} {alert.annotations.get('description', '')}"

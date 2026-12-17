@@ -1,0 +1,78 @@
+# Ansible worker (workers/ops/ansible.py, docs/mcp.md): allow-listed playbooks on the Ollama host
+# for approved restart_ollama requests and read-only health checks. The only Pod with the SSH key
+# (Secret ops-ansible-ssh, made by scripts/ops-secrets.sh) and the only one allowed to reach the
+# host's port 22 (netpol-apps.yaml, ops-ansible-egress). No Kubernetes API token, no LLM key.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-ansible
+  namespace: apps
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-ansible
+  namespace: apps
+  labels: {app.kubernetes.io/name: ops-ansible, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ops-ansible}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ops-ansible
+        aiops/role: temporal-client
+    spec:
+      serviceAccountName: ops-ansible
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: aiops/rag-worker:0.1.24
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "ops.ansible"]
+          env:
+            - {name: ANSIBLE_SSH_DIR, value: /etc/ops-ansible}
+            - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_CLIENT_KEY_PATH, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
+            - {name: OTEL_SERVICE_NAME, value: ops-ansible}
+            - name: ANSIBLE_TARGET_HOST
+              valueFrom: {secretKeyRef: {name: ops-ansible-ssh, key: host}}
+            - name: ANSIBLE_TARGET_USER
+              valueFrom: {secretKeyRef: {name: ops-ansible-ssh, key: user}}
+          envFrom:
+            - secretRef: {name: temporal-payload-keys}
+          resources:
+            requests: {cpu: 10m, memory: 96Mi}
+            limits: {memory: 384Mi}            # ansible-playbook forks a Python per task
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: ssh, mountPath: /etc/ops-ansible, readOnly: true}
+            - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}   # the key copy lives here, never on disk
+        - name: ssh
+          secret:
+            secretName: ops-ansible-ssh
+            defaultMode: 0440
+            items:
+              - {key: id_ed25519, path: id_ed25519}
+              - {key: known_hosts, path: known_hosts}
+        - name: temporal-tls
+          secret: {secretName: ops-ansible-temporal-client-tls, defaultMode: 0440}

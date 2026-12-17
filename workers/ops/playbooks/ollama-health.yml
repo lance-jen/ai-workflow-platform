@@ -1,0 +1,24 @@
+# Read-only: every task reads; nothing on the host changes, with or without --check.
+# Evidence for a restart request and the verification after one (triage/workflows.py).
+- name: Ollama host health
+  hosts: ollama-host
+  gather_facts: false
+  tasks:
+    - name: brew service state
+      ansible.builtin.command: /opt/homebrew/bin/brew services info ollama
+      changed_when: false
+      check_mode: false
+    - name: loaded models
+      ansible.builtin.command: /opt/homebrew/bin/ollama ps
+      changed_when: false
+      check_mode: false
+    - name: disk free
+      ansible.builtin.command: df -h /
+      changed_when: false
+      check_mode: false
+    - name: Ollama API answers
+      ansible.builtin.uri:
+        url: http://127.0.0.1:11434/api/version
+        return_content: true
+        timeout: 10
+      check_mode: false

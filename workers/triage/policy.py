@@ -10,13 +10,15 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
-from .models import ACTIONS, CONFIG_ACTIONS, RUNTIME_ACTIONS, Diagnosis, PolicyDecision, Target, TriageContext
+from .models import (ACTIONS, CONFIG_ACTIONS, HOST_ACTIONS, RUNTIME_ACTIONS, Diagnosis, PolicyDecision, Target,
+                     TriageContext)
 
 ALLOWED_NAMESPACES = {"apps"}
 # Platform pieces the agent must never touch, even inside "apps": the agent itself, and the
 # services whose failure the agent would need in order to investigate.
 PROTECTED = ("rag-worker", "rag-api", "temporal-codec", "triage-")
 COOLDOWN = timedelta(hours=1)
+ALLOWED_HOSTS = {"ollama-host"}   # Ansible inventory names (ops/ansible.py)
 
 
 # Phrases that only make sense as text aimed at the model. A heuristic, not a boundary: the real
@@ -60,8 +62,15 @@ def protected(name: str) -> bool:
     return any(name == p or (p.endswith("-") and name.startswith(p)) for p in PROTECTED)
 
 
-def check_policy(action: str, target: Target, now: datetime) -> PolicyDecision:
+def check_policy(action: str, target: Target, now: datetime, requested: bool = False) -> PolicyDecision:
     deny: list[str] = []
+    if action in HOST_ACTIONS:
+        # Only a person can ask for a host action (the LLM's ACTIONS do not include them).
+        if not requested:
+            deny.append(f"{action} can only be requested by a person")
+        if target.host not in ALLOWED_HOSTS:
+            deny.append(f"host {target.host!r} is not on the allow list")
+        return PolicyDecision(allowed=not deny, action=action, reasons=deny)
     if action == "escalate":
         deny.append("the agent escalated")
     elif action in CONFIG_ACTIONS:

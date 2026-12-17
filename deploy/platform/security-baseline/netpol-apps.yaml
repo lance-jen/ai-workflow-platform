@@ -229,3 +229,58 @@ spec:
       toPorts:
         - ports:
             - { port: "443", protocol: TCP }
+---
+# Ops MCP server: HTTPS clients through the Gateway only; reads Prometheus (Kubernetes API and
+# Temporal come from its labels). No LiteLLM, no Slack, nothing outside the cluster.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ops-mcp-ingress
+  namespace: apps
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: ops-mcp
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8085", protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ops-mcp-prometheus-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ops-mcp
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - { protocol: TCP, port: 9090 }
+---
+# Ansible worker: SSH to the Ollama host (Mac mini on the LAN) and nothing else outside the
+# cluster. The address is the only one in the repo that leaves the cluster by IP.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ops-ansible-egress
+  namespace: apps
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: ops-ansible
+  egress:
+    - toCIDR: ["192.168.31.19/32"]
+      toPorts:
+        - ports:
+            - { port: "22", protocol: TCP }

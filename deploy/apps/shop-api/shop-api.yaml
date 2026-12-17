@@ -23,7 +23,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: app
-          image: aiops/rag-worker:0.1.23
+          image: aiops/rag-worker:0.1.24
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "demo.shop_api"]
           ports:

@@ -1,0 +1,127 @@
+# Ops MCP server (workers/ops/mcp_server.py, docs/mcp.md): read-only cluster views and approval-
+# gated requests for MCP clients such as OpenCode. https://mcp.aiops.localhost/mcp, bearer token
+# per client (Secret ops-mcp-clients). It reads with ServiceAccount ops-mcp (get/list in apps
+# only, no Secrets) and acts never: requests become TriageWorkflow runs that a person approves.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-mcp
+  namespace: apps
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-mcp-read
+  namespace: apps
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-mcp-read
+  namespace: apps
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ops-mcp-read}
+subjects:
+  - {kind: ServiceAccount, name: ops-mcp, namespace: apps}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-mcp
+  namespace: apps
+  labels: {app.kubernetes.io/name: ops-mcp, app.kubernetes.io/part-of: aiops}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: ops-mcp}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ops-mcp
+        aiops/role: temporal-client          # Temporal + OTel; Prometheus and ingress by their own policies
+        aiops/needs-kube-api: "true"
+    spec:
+      serviceAccountName: ops-mcp
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: mcp
+          image: aiops/rag-worker:0.1.24
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "ops.mcp_server"]
+          ports:
+            - {name: http, containerPort: 8085}
+          env:
+            - {name: PORT, value: "8085"}
+            - {name: TRIAGE_URL, value: "https://triage.aiops.localhost"}
+            - {name: TRIAGE_NOTIFY, value: slack}
+            - {name: OPS_MCP_CLIENTS_DIR, value: /etc/ops-mcp/clients}
+            - {name: TEMPORAL_ADDRESS, value: temporal-frontend.temporal.svc:7233}
+            - {name: TEMPORAL_TLS_SERVER_CA_CERT_PATH, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CLIENT_CERT_PATH, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_CLIENT_KEY_PATH, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend.temporal.svc}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc:4318}
+            - {name: OTEL_SERVICE_NAME, value: ops-mcp}
+          envFrom:
+            - secretRef: {name: temporal-payload-keys}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 80Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: clients, mountPath: /etc/ops-mcp/clients, readOnly: true}
+            - {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+            - {name: kube-api, mountPath: /var/run/secrets/kube-api, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: clients
+          secret: {secretName: ops-mcp-clients, defaultMode: 0440}
+        - name: temporal-tls
+          secret: {secretName: ops-mcp-temporal-client-tls, defaultMode: 0440}
+        - name: kube-api
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-mcp
+  namespace: apps
+spec:
+  selector: {app.kubernetes.io/name: ops-mcp}
+  ports:
+    - {name: http, port: 8085, targetPort: http}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: ops-mcp-from-observability
+  namespace: apps
+spec:
+  from:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: observability }
+  to:
+    - { group: "", kind: Service, name: ops-mcp }

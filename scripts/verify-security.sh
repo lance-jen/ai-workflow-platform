@@ -168,6 +168,9 @@ if [ -f "$CA" ] && docker ps --format '{{.Names}}' | grep -qx aiops-edge; then
   [ "$c" = 404 ] && ok "gateway: unknown host gets 404" || bad "gateway: unknown host (got $c)"
   c=$(curl -s -o /dev/null -m 10 --cacert "$CA" -w '%{http_code}' https://litellm.aiops.localhost/key/list || true)
   [ "$c" = 401 ] && ok "gateway: LiteLLM admin API needs a key (401)" || bad "gateway: LiteLLM /key/list without key (got $c)"
+  c=$(curl -s -o /dev/null -m 10 --cacert "$CA" -w '%{http_code}' -X POST -H 'content-type: application/json' \
+        -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' https://mcp.aiops.localhost/mcp || true)
+  [ "$c" = 401 ] && ok "gateway: ops MCP server needs a client token (401)" || bad "gateway: MCP without token (got $c)"
   # Routes from namespaces outside the allow-list must not attach.
   cat <<EOF | $K apply -f - >/dev/null
 apiVersion: gateway.networking.k8s.io/v1
@@ -197,6 +200,11 @@ r=system:serviceaccount:apps:triage-reader; m=system:serviceaccount:apps:triage-
 [ "$(can patch deployments -n apps --as $m)" = yes ] && ok "remediator can patch deployments in apps" || bad "remediator cannot patch"
 [ "$(can patch deployments -n kube-system --as $m)" = no ] && ok "remediator cannot patch kube-system" || bad "remediator can patch kube-system"
 [ "$(can get secrets -n apps --as $m)" = no ] && ok "remediator cannot read secrets" || bad "remediator can read secrets"
+o=system:serviceaccount:apps:ops-mcp
+[ "$(can get pods --subresource=log -n apps --as $o)" = yes ] && ok "ops-mcp can read logs in apps" || bad "ops-mcp cannot read logs in apps"
+[ "$(can list pods -n kube-system --as $o)" = no ] && ok "ops-mcp cannot read outside apps" || bad "ops-mcp can read kube-system"
+[ "$(can delete pods -n apps --as $o)" = no ] && ok "ops-mcp cannot delete pods (requests go through approval)" || bad "ops-mcp can delete pods"
+[ "$(can get secrets -n apps --as $o)" = no ] && ok "ops-mcp cannot read secrets" || bad "ops-mcp can read secrets"
 
 [ "$(can patch deployments -n apps --as $r)" = no ] && ok "reader cannot patch deployments" || bad "reader can patch deployments"
 [ "$(can delete pods -n observability --as $m)" = no ] && ok "remediator cannot delete pods outside apps" || bad "remediator can delete pods outside apps"
@@ -221,6 +229,19 @@ block apps probe-slack https://github.com "slack: bot cannot reach other sites"
 block apps probe-slack http://litellm.ai-platform.svc:4000/health/liveliness "slack: bot cannot reach LiteLLM"
 block apps probe-slack http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "slack: bot cannot query Prometheus"
 $K -n apps delete pod probe-slack --now >/dev/null 2>&1
+# Ops MCP server and Ansible worker: MCP reads Prometheus but no LLM; only the Ansible worker
+# reaches the Ollama host's SSH port.
+$K -n apps delete pod probe-mcp probe-ansible --ignore-not-found --now >/dev/null 2>&1
+pod probe-mcp apps $IMG '{"aiops/role": "temporal-client", "aiops/needs-kube-api": "true", "app.kubernetes.io/name": "ops-mcp"}' false yes | $K apply -f - >/dev/null
+pod probe-ansible apps $IMG '{"aiops/role": "temporal-client", "app.kubernetes.io/name": "ops-ansible"}' false yes | $K apply -f - >/dev/null
+$K -n apps wait --for=condition=Ready pod/probe-mcp pod/probe-ansible --timeout=120s >/dev/null
+reach apps probe-mcp http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "mcp: server reaches Prometheus"
+block apps probe-mcp http://litellm.ai-platform.svc:4000/health/liveliness "mcp: server cannot reach LiteLLM"
+block apps probe-mcp https://github.com "mcp: server cannot reach the internet"
+if tcp apps probe-ansible 192.168.31.19:22; then ok "ansible: worker reaches the Ollama host on 22"; else bad "ansible: worker cannot reach the Ollama host"; fi
+if tcp apps probe-mcp 192.168.31.19:22; then bad "ansible: MCP server reached the Ollama host's SSH"; else ok "ansible: other pods cannot reach the Ollama host's SSH"; fi
+block apps probe-ansible https://github.com "ansible: worker cannot reach the internet"
+$K -n apps delete pod probe-mcp probe-ansible --now >/dev/null 2>&1
 if $K -n apps get deploy triage-api >/dev/null 2>&1; then
   AM=alertmanager-kube-prometheus-stack-alertmanager-0
   # Retried: the Alertmanager image's busybox wget sometimes segfaults (exit 139) on its own.

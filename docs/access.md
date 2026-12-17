@@ -63,6 +63,26 @@ scripts/edge.sh start          # 開放 127.0.0.1:443（Docker 重啟後仍保�
 security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db ~/.config/aiops-ca/ca.crt
 ```
 
+## 用本地模型跑 Claude Code / Claude Desktop · Claude Code and Claude Desktop on the local model
+
+| 中文 | English |
+|---|---|
+| LiteLLM 也提供 Anthropic 格式的 `/v1/messages`，所以 Claude Code 和 Claude Desktop 都能改接 Mac mini 上的 qwen3。兩者共用 key `claude-desktop`（只能用 `qwen3-8b`、`qwen3-8b-32k`，每 30 天 $2，60 rpm）。 | LiteLLM also serves the Anthropic `/v1/messages` API, so Claude Code and Claude Desktop can run on qwen3 on the Mac mini. Both use the key `claude-desktop` (`qwen3-8b` and `qwen3-8b-32k` only, $2 per 30 days, 60 rpm). |
+| **Claude Code（逐個終端機切換）：** `scripts/claude-local.sh` 只讓該終端機的 Claude Code 改用 `qwen3-8b-32k`；其他地方的 `claude` 和 Claude Desktop 照舊用 Claude。 | **Claude Code (per terminal):** `scripts/claude-local.sh` points only that terminal's Claude Code at `qwen3-8b-32k`; `claude` elsewhere and Claude Desktop keep using Claude. |
+
+```bash
+./scripts/claude-local.sh
+```
+
+```bash
+./scripts/claude-local.sh -p "用一句話解釋 Temporal"
+```
+
+| 中文 | English |
+|---|---|
+| **Claude Desktop（整個 app 切換）：** Developer mode 的第三方推論選 Gateway，Base URL `https://litellm.aiops.localhost`（不加 `/v1`），Auth scheme `x-api-key`，key 用 `scripts/copy-secret.sh apps claude-desktop-litellm LITELLM_API_KEY` 複製。Models 要手動加 `qwen3-8b-32k` 並指定 Claude 等級（例如 `sonnet`），因為自動抓取會濾掉非 Claude 的名稱。開啟後整個 app 改用本地模型，關掉才回到 Claude。 | **Claude Desktop (whole app):** in Developer mode set third-party inference to Gateway, Base URL `https://litellm.aiops.localhost` (no `/v1`), auth scheme `x-api-key`, and copy the key with `scripts/copy-secret.sh apps claude-desktop-litellm LITELLM_API_KEY`. Add `qwen3-8b-32k` to Models by hand with a Claude tier (e.g. `sonnet`): discovery drops non-Claude names. While on, the whole app uses the local model; turn it off to return to Claude. |
+| **為什麼用 32k 別名：** Claude Code / Desktop 的 system prompt 加工具定義超過 8k。實測 2026-12-17：25,946 token 的 prompt 正確找回開頭的密語，但花了 205 秒（約 130 token/s 讀取），Ollama 佔用 7.7 GB。每輪要等數分鐘，適合試驗或資料不能出內網的情境。 | **Why the 32k alias:** the Claude Code / Desktop system prompt plus tools exceeds 8k. Tested 2026-12-17: a 25,946-token prompt recalled a passphrase from its start, but took 205 s (~130 tokens/s to read) and Ollama used 7.7 GB. Expect minutes per turn; good for experiments or data that must stay on-prem. |
+
 ## 安全說明 · Security notes
 
 | 中文 | English |

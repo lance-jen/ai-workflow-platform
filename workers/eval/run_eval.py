@@ -167,7 +167,7 @@ def golden_corpus() -> dict[str, str]:
 
 
 def make_task(top_k: int, min_score: float, max_per_file: int, keyword_boost: float, hybrid: bool,
-              rewrite: bool = True, scope_kb: bool = False):
+              rewrite: bool = True, scope_kb: bool = False, route: str = "", route_boost: float = 0.1):
     from rag.api import MODELS
     corpus = golden_corpus() if scope_kb else {}
 
@@ -176,12 +176,12 @@ def make_task(top_k: int, min_score: float, max_per_file: int, keyword_boost: fl
         r = await client.execute_workflow(
             AskWorkflow.run,
             AskInput(question, top_k, min_score, max_per_file=max_per_file, keyword_boost=keyword_boost,
-                     hybrid=hybrid, rewrite=rewrite, scope=scope),
+                     hybrid=hybrid, rewrite=rewrite, scope=scope, route=route, route_boost=route_boost),
             id=f"eval-{uuid.uuid4()}", task_queue=TASK_QUEUE)
         return {"answer": r.answer, "grounded": r.grounded,
                 "sources": [s.path for s in r.sources], "scores": [s.score for s in r.sources],
                 "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
-                "search_query": r.search_query}
+                "search_query": r.search_query, "route": r.route}
 
     def task(input, metadata) -> dict:  # noqa: A002 - Phoenix binds by parameter name
         scope = MODELS[KB_MODEL[corpus[metadata["id"]]]] if scope_kb else []
@@ -298,6 +298,9 @@ def main() -> None:
                    help="also search with an LLM-rewritten query (default on; --no-rewrite for the old behaviour)")
     ap.add_argument("--dry-run", type=int, default=0, help="run N examples without logging")
     ap.add_argument("--name", default="")
+    ap.add_argument("--route", choices=["", "filter", "boost"], default="",
+                    help="knowledge-base routing when no scope is given (rag/route.py)")
+    ap.add_argument("--route-boost", type=float, default=0.1)
     ap.add_argument("--scope", choices=["all", "kb"], default="all",
                     help="golden set only: all = search the whole index; kb = each question's knowledge base")
     ap.add_argument("--set", dest="which", choices=sorted(DATASETS), default="notes",
@@ -313,13 +316,14 @@ def main() -> None:
     client.experiments.run_experiment(
         dataset=dataset,
         task=make_task(args.top_k, args.min_score, args.max_per_file, args.keyword_boost, args.hybrid,
-                       args.rewrite, scope_kb=args.which == "golden" and args.scope == "kb"),
+                       args.rewrite, scope_kb=args.which == "golden" and args.scope == "kb",
+                       route=args.route, route_boost=args.route_boost),
         evaluators=GOLDEN_EVALUATORS if args.which == "golden" else EVALUATORS,
         experiment_name=args.name or f"top_k={args.top_k} min_score={args.min_score}",
         experiment_metadata={"top_k": args.top_k, "min_score": args.min_score,
                              "max_per_file": args.max_per_file, "keyword_boost": args.keyword_boost,
                              "hybrid": args.hybrid, "rewrite": args.rewrite, "set": args.which,
-                             "scope": args.scope,
+                             "scope": args.scope, "route": args.route, "route_boost": args.route_boost,
                              "model": "qwen3-8b",
                              "embedding": "bge-m3"},
         dry_run=args.dry_run or False,

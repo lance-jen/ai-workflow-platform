@@ -58,6 +58,9 @@ MODELS: dict[str, list[str]] = {
     "handbook-rag": ["handbook/"],
     "platform-rag": ["platform-docs/", "runbooks/"],
 }
+# Knowledge-base routing for the whole-index model (AskInput.route): "", "filter" or "boost".
+# Set by the Deployment (deploy/apps/rag-worker/rag-api.yaml) from the eval result in docs/rag.md.
+ROUTE = os.environ.get("RAG_ROUTE", "")
 KEEPALIVE = 10.0  # seconds between SSE comments while the workflow runs
 
 Ask = Callable[[AskInput], Awaitable[AskResult]]
@@ -116,7 +119,9 @@ def validate(data: dict) -> AskInput:
     model = data.get("model", MODEL_ID)
     if model not in MODELS:
         raise BadRequest(f"unknown model; this API serves {', '.join(MODELS)}")
-    return AskInput(q.strip(), top_k=top_k, hybrid=hybrid, rewrite=rewrite, scope=list(MODELS[model]))
+    scope = list(MODELS[model])
+    return AskInput(q.strip(), top_k=top_k, hybrid=hybrid, rewrite=rewrite, scope=scope,
+                    route="" if scope else ROUTE)
 
 
 def _text(content) -> str:

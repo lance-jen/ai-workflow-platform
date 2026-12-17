@@ -64,7 +64,14 @@ def diversify(ranked: list[Hit], top_k: int, max_per_file: int) -> list[Hit]:
 
 
 def rerank(question: str, candidates: list[Hit], top_k: int, max_per_file: int = 0,
-           keyword_boost: float = 0.0) -> list[Hit]:
+           keyword_boost: float = 0.0, prefer: list[str] | None = None,
+           prefer_boost: float = 0.0) -> list[Hit]:
+    """Rank by cosine + keyword bonus + prefer_boost for paths under a preferred prefix (the
+    knowledge base the router picked). Ranking only: hits keep their raw cosine score."""
     scores = keyword_scores(question, candidates, keyword_boost)
+    if prefer and prefer_boost > 0:
+        pre = tuple(p for p in prefer if p)
+        scores = [s + prefer_boost if pre and h.path.startswith(pre) else s
+                  for s, h in zip(scores, candidates)]
     order = sorted(range(len(candidates)), key=lambda i: scores[i], reverse=True)
     return diversify([candidates[i] for i in order], top_k, max_per_file)

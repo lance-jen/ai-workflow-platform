@@ -19,7 +19,8 @@ def stubs(top_score: float, reject: bool = False):
     @activity.defn(name="retrieve")
     async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
                        keyword_boost: float = 0.0, hybrid: bool = False,
-                       alt_query: str = "", path_prefix: str = "", scope: list[str] | None = None) -> Retrieval:
+                       alt_query: str = "", path_prefix: str = "", scope: list[str] | None = None,
+                       prefer: list[str] | None = None, prefer_boost: float = 0.0) -> Retrieval:
         calls.append("retrieve")
         return Retrieval(hits=[
             Hit("a.md", "A", "alpha", top_score),
@@ -119,11 +120,15 @@ def rewrite_stubs(top_score: float, rewritten: str | None):
     @activity.defn(name="retrieve")
     async def retrieve(question: str, top_k: int, min_score: float, max_per_file: int = 0,
                        keyword_boost: float = 0.0, hybrid: bool = False, alt_query: str = "",
-                       path_prefix: str = "", scope: list[str] | None = None) -> Retrieval:
+                       path_prefix: str = "", scope: list[str] | None = None,
+                       prefer: list[str] | None = None, prefer_boost: float = 0.0) -> Retrieval:
         calls.append("retrieve")
         seen["alt"] = alt_query
         seen["scope"] = scope
-        return Retrieval(hits=[Hit("a.md", "A", "alpha", top_score)], best_score=top_score)
+        if prefer:
+            seen["prefer"] = (prefer, prefer_boost)
+        score = top_score if scope != ["empty/"] else 0.1
+        return Retrieval(hits=[Hit("a.md", "A", "alpha", score)], best_score=score)
 
     @activity.defn(name="generate")
     async def generate(question: str, hits: list[Hit]) -> Generation:
@@ -160,3 +165,53 @@ async def test_scope_reaches_retrieval(env):
     acts, seen = rewrite_stubs(0.8, "x")
     await run(env, AskInput("SEV1 要多快 ack？", scope=["handbook/"]), acts)
     assert seen["scope"] == ["handbook/"]
+
+
+def route_stubs(label: str | None, top_score: float = 0.8):
+    acts, seen = rewrite_stubs(top_score, "alt")
+
+    @activity.defn(name="route_query")
+    async def route_query(question: str) -> str:
+        calls.append("route")
+        if label is None:
+            raise ApplicationError("model down", type="LLMRequestRejected", non_retryable=True)
+        return label
+
+    return acts + [route_query], seen
+
+
+async def test_route_filter_scopes_retrieval_to_the_chosen_kb(env):
+    acts, seen = route_stubs("handbook")
+    r = await run(env, AskInput("SEV1 要多快 ack？", route="filter"), acts)
+    assert sorted(calls) == ["generate", "retrieve", "rewrite", "route"]
+    assert seen["scope"] == ["handbook/"] and r.route == "handbook"
+
+
+async def test_route_boost_keeps_whole_index_and_prefers_the_kb(env):
+    acts, seen = route_stubs("platform")
+    await run(env, AskInput("核准頁在哪？", route="boost", route_boost=0.08), acts)
+    assert seen["scope"] == [] and seen["prefer"] == (["platform-docs/", "runbooks/"], 0.08)
+
+
+async def test_route_all_or_failure_searches_whole_index(env):
+    for label in ("all", None):
+        acts, seen = route_stubs(label)
+        r = await run(env, AskInput("q", route="filter"), acts)
+        assert seen["scope"] == [] and "prefer" not in seen and r.grounded
+
+
+async def test_route_filter_falls_back_to_whole_index_when_kb_is_empty(env):
+    from rag import route as route_mod
+    route_mod.SCOPES["emptykb"] = ["empty/"]
+    try:
+        acts, seen = route_stubs("emptykb")
+        r = await run(env, AskInput("q", route="filter"), acts)
+    finally:
+        del route_mod.SCOPES["emptykb"]
+    assert calls.count("retrieve") == 2 and seen["scope"] == [] and r.grounded
+
+
+async def test_explicit_scope_skips_routing(env):
+    acts, seen = route_stubs("notes")
+    await run(env, AskInput("q", scope=["handbook/"], route="filter"), acts)
+    assert "route" not in calls and seen["scope"] == ["handbook/"]

@@ -41,6 +41,12 @@ class AskInput:
     # rag-api maps its model names to scopes (rag/api.py MODELS). Added 2026-12-17 after the golden
     # set showed generic study notes outranking the company handbook (docs/rag.md).
     scope: list[str] = field(default_factory=list)
+    # Knowledge-base routing (rag/route.py) when no scope is given: an LLM picks handbook,
+    # platform, notes or all. "filter" searches only the chosen knowledge base (whole index if it
+    # finds nothing above min_score); "boost" searches both and adds route_boost to the chosen
+    # knowledge base's ranking score. "" = off. The refusal gate always uses the raw cosine score.
+    route: str = ""
+    route_boost: float = 0.1
 
 
 @dataclass
@@ -82,6 +88,7 @@ class AskResult:
     input_tokens: int = 0
     output_tokens: int = 0
     search_query: str = ""  # the rewritten query, when rewriting was on and succeeded
+    route: str = ""  # the knowledge base the router picked, when routing was on
 
 
 @dataclass

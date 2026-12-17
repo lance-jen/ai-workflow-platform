@@ -35,7 +35,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: worker
-          image: aiops/rag-worker:0.1.26
+          image: aiops/rag-worker:0.1.27
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "ops.ansible"]
           env:

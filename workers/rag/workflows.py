@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 from temporalio import workflow
@@ -11,6 +12,7 @@ from temporalio.exceptions import ActivityError
 with workflow.unsafe.imports_passed_through():
     from .activities import RagActivities
     from .models import AskInput, AskResult, IngestInput, IngestResult, PruneInput, PruneResult, Source
+    from .route import SCOPES
 
 LLM_RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
@@ -70,34 +72,33 @@ class AskWorkflow:
 
     @workflow.run
     async def run(self, inp: AskInput) -> AskResult:
-        alt = ""
+        alt, label = "", ""
+        self._stage = "rewriting"
+        steps = []
         if inp.rewrite and not inp.hybrid:
-            self._stage = "rewriting"
-            try:
-                alt = await workflow.execute_activity_method(
-                    RagActivities.rewrite_query,
-                    inp.question,
-                    start_to_close_timeout=timedelta(seconds=60),
-                    retry_policy=RetryPolicy(maximum_attempts=2, non_retryable_error_types=["LLMRequestRejected"]),
-                )
-            except ActivityError:
-                alt = ""  # rewriting is an optimisation: fall back to the original question
+            steps.append(self._rewrite(inp.question))
+        if inp.route and not inp.scope:
+            steps.append(self._route(inp.question))
+        for kind, value in await asyncio.gather(*steps):  # independent: both run at once
+            if kind == "rewrite":
+                alt = value
+            else:
+                label = value
+        scope, prefer = list(inp.scope), []
+        if label in SCOPES and label != "all":
+            if inp.route == "filter" or inp.hybrid:
+                scope = list(SCOPES[label])
+            else:
+                prefer = list(SCOPES[label])
         self._stage = "retrieving"
-        retrieval = await workflow.execute_activity_method(
-            RagActivities.retrieve,
-            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost, inp.hybrid, alt,
-                  "", list(inp.scope)],
-            start_to_close_timeout=timedelta(seconds=60),
-            retry_policy=LLM_RETRY,
-        )
-        if inp.hybrid:
-            # Gate on the best vector score; lexical matches may rank below it and still count.
-            hits = retrieval.hits if retrieval.best_score >= inp.min_score else []
-        else:
-            hits = [h for h in retrieval.hits if h.score >= inp.min_score]
+        hits = await self._retrieve(inp, alt, scope, prefer)
+        if not hits and scope and not inp.scope:
+            # The router narrowed the search and found nothing: it may have picked the wrong
+            # knowledge base, so look at the whole index before refusing.
+            hits = await self._retrieve(inp, alt, [], [])
         if not hits:
             self._stage = "done"
-            return AskResult(answer=NOT_FOUND, grounded=False, search_query=alt)
+            return AskResult(answer=NOT_FOUND, grounded=False, search_query=alt, route=label)
 
         self._stage = "generating"
         gen = await workflow.execute_activity_method(
@@ -118,7 +119,41 @@ class AskWorkflow:
             input_tokens=gen.input_tokens,
             output_tokens=gen.output_tokens,
             search_query=alt,
+            route=label,
         )
+
+    async def _rewrite(self, question: str) -> tuple[str, str]:
+        try:
+            return "rewrite", await workflow.execute_activity_method(
+                RagActivities.rewrite_query, question,
+                start_to_close_timeout=timedelta(seconds=60),
+                retry_policy=RetryPolicy(maximum_attempts=2, non_retryable_error_types=["LLMRequestRejected"]),
+            )
+        except ActivityError:
+            return "rewrite", ""  # rewriting is an optimisation: fall back to the original question
+
+    async def _route(self, question: str) -> tuple[str, str]:
+        try:
+            return "route", await workflow.execute_activity_method(
+                RagActivities.route_query, question,
+                start_to_close_timeout=timedelta(seconds=60),
+                retry_policy=RetryPolicy(maximum_attempts=2, non_retryable_error_types=["LLMRequestRejected"]),
+            )
+        except ActivityError:
+            return "route", "all"  # routing is an optimisation: search the whole index
+
+    async def _retrieve(self, inp: AskInput, alt: str, scope: list[str], prefer: list[str]) -> list:
+        retrieval = await workflow.execute_activity_method(
+            RagActivities.retrieve,
+            args=[inp.question, inp.top_k, inp.min_score, inp.max_per_file, inp.keyword_boost, inp.hybrid, alt,
+                  "", scope, prefer, inp.route_boost if prefer else 0.0],
+            start_to_close_timeout=timedelta(seconds=60),
+            retry_policy=LLM_RETRY,
+        )
+        if inp.hybrid:
+            # Gate on the best vector score; lexical matches may rank below it and still count.
+            return retrieval.hits if retrieval.best_score >= inp.min_score else []
+        return [h for h in retrieval.hits if h.score >= inp.min_score]
 
 
 @workflow.defn

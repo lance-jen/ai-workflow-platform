@@ -24,3 +24,21 @@ def test_like_patterns_escape_and_default_to_everything():
     assert like_patterns([]) == ["%"] and like_patterns([""]) == ["%"]
     assert like_patterns(["handbook/", "platform-docs/"]) == ["handbook/%", "platform-docs/%"]
     assert like_patterns(["a_b%/"]) == ["a\\_b\\%/%"]
+
+
+def test_route_parse_takes_one_clear_label():
+    from rag.route import parse, SCOPES
+    assert parse("handbook") == "handbook"
+    assert parse("<think>maybe notes</think>\n Platform") == "platform"
+    assert parse("handbook or notes") == "all"      # ambiguous
+    assert parse("") == "all" and parse("不知道") == "all"
+    assert SCOPES["all"] == [] and set(SCOPES) == {"handbook", "platform", "notes", "all"}
+
+
+def test_rerank_prefer_boost_changes_order_not_scores():
+    from rag.models import Hit
+    from rag.rerank import rerank
+    hits = [Hit("Learning-Certification/a.md", "A", "x", 0.70), Hit("handbook/b.md", "B", "y", 0.65)]
+    out = rerank("q", hits, 2, prefer=["handbook/"], prefer_boost=0.1)
+    assert [h.path for h in out] == ["handbook/b.md", "Learning-Certification/a.md"]
+    assert out[0].score == 0.65

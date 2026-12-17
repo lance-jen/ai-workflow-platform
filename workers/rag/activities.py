@@ -17,6 +17,7 @@ from .chunking import chunk_markdown, embedding_text
 from . import lexical
 from .rerank import diversify, rerank
 from . import rewrite
+from . import route
 from .models import Generation, Hit, IngestInput, IngestResult, PruneInput, PruneResult, Retrieval
 from .selection import find_secrets
 
@@ -231,10 +232,33 @@ class RagActivities:
         return query
 
     @activity.defn
+    async def route_query(self, question: str) -> str:
+        """Which knowledge base the question belongs to: handbook, platform, notes or all."""
+        try:
+            resp = await self.llm.chat.completions.create(
+                model=CHAT_MODEL,
+                temperature=0.0,
+                max_tokens=8,
+                messages=[{"role": "system", "content": route.PROMPT},
+                          {"role": "user", "content": f"問題：{question}"}],
+            )
+        except openai.APIStatusError as err:
+            if _non_retryable(err):
+                raise ApplicationError(str(err), type="LLMRequestRejected", non_retryable=True)
+            raise
+        label = route.parse(resp.choices[0].message.content or "")
+        span = trace.get_current_span()
+        span.set_attribute("openinference.span.kind", "LLM")
+        span.set_attribute("input.value", question)
+        span.set_attribute("output.value", label)
+        return label
+
+    @activity.defn
     async def retrieve(self, question: str, top_k: int, min_score: float,
                        max_per_file: int = 0, keyword_boost: float = 0.0,
                        hybrid: bool = False, alt_query: str = "", path_prefix: str = "",
-                       scope: list[str] | None = None) -> Retrieval:
+                       scope: list[str] | None = None, prefer: list[str] | None = None,
+                       prefer_boost: float = 0.0) -> Retrieval:
         """Nearest chunks for the question. path_prefix (one folder; the triage agent searches
         "runbooks/") or scope (several folders, AskInput.scope) limits the search; neither = all."""
         queries = [question] + ([alt_query] if alt_query and not hybrid else [])
@@ -245,22 +269,29 @@ class RagActivities:
             return await self._retrieve_hybrid(question, q, top_k, min_score, max_per_file, likes)
         # Over-fetch when reranking so the per-file cap and keyword bonus have candidates to use.
         fetch = top_k * 5 if (max_per_file > 0 or keyword_boost > 0) else top_k
+        # Routing "boost": also search the preferred knowledge base, so its chunks are candidates
+        # even when the whole-index top_k has none of them.
+        prefer_likes = like_patterns(prefer) if prefer and prefer_boost > 0 else None
         rows = []
         async with self.pool.connection() as conn:
             for v in vecs:
                 qv = Vector(v)
-                cur = await conn.execute(
-                    """SELECT path, heading, content, 1 - (embedding <=> %s) AS score
-                       FROM chunks WHERE path LIKE ANY(%s) ORDER BY embedding <=> %s LIMIT %s""",
-                    (qv, likes, qv, fetch),
-                )
-                rows += await cur.fetchall()
+                for pats in [likes] + ([prefer_likes] if prefer_likes else []):
+                    cur = await conn.execute(
+                        """SELECT path, heading, content, 1 - (embedding <=> %s) AS score
+                           FROM chunks WHERE path LIKE ANY(%s) ORDER BY embedding <=> %s LIMIT %s""",
+                        (qv, pats, qv, fetch),
+                    )
+                    rows += await cur.fetchall()
         candidates = merge_hits([Hit(path=r[0], heading=r[1], text=r[2], score=float(r[3])) for r in rows])
         if len(vecs) > 1:
             trace.get_current_span().set_attribute("rag.retrieval.alt_query", alt_query)
         # The refusal gate and the metrics use the best raw cosine score, never the boosted rank.
         best = candidates[0].score if candidates else 0.0
-        hits = rerank(question, candidates, top_k, max_per_file, keyword_boost)
+        hits = rerank(question, candidates, top_k, max_per_file, keyword_boost,
+                      prefer if prefer_likes else None, prefer_boost)
+        if prefer_likes:
+            trace.get_current_span().set_attribute("rag.retrieval.prefer", list(prefer))
         return self._record(question, hits, best, min_score, max_per_file, keyword_boost, False)
 
     async def _retrieve_hybrid(self, question: str, q: Vector, top_k: int, min_score: float,

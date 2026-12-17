@@ -1,0 +1,25 @@
+# Held-out router cases: never used to tune rag/route.py's prompt, only to check that it
+# generalises beyond the golden and study-notes questions. label = the knowledge base a person
+# would pick; "any" = out of scope, every label is acceptable.
+- {q: "事故結束後誰負責更新狀態頁？", label: handbook}
+- {q: "新人第一天要加入哪些 Slack 頻道？", label: handbook}
+- {q: "服務帳號的金鑰多久要輪替一次？", label: handbook}
+- {q: "一般變更需要幾位 reviewer 核准？", label: handbook}
+- {q: "值班時夜間處理事故超過一小時，隔天可以晚到嗎？", label: handbook}
+- {q: "Tier-2 服務的 p99 延遲目標是多少？", label: handbook}
+- {q: "可以在產品程式碼裡用 AGPL 授權的套件嗎？", label: handbook}
+- {q: "Restricted 資料可以放在 staging 環境嗎？", label: handbook}
+- {q: "Open WebUI 要怎麼新增使用者？", label: platform}
+- {q: "Temporal UI 裡的 payload 為什麼看起來是亂碼？", label: platform}
+- {q: "OpenCode 預設的 ops agent 可以執行 shell 指令嗎？", label: platform}
+- {q: "怎麼確認平台的資安設定都還正常？", label: platform}
+- {q: "Slack 上的 /triage 指令會顯示什麼？", label: platform}
+- {q: "Grafana 的 RAG assistant 儀表板有哪些指標？", label: platform}
+- {q: "Kubernetes 的 Service 和 Ingress 差在哪裡？", label: notes}
+- {q: "Terraform 的 workspace 是做什麼用的？", label: notes}
+- {q: "AWS Transit Gateway 和 VPC Peering 怎麼選？", label: notes}
+- {q: "Istio 的 VirtualService 怎麼做流量切分？", label: notes}
+- {q: "CKA 考試的 etcd 題目通常怎麼考？", label: notes}
+- {q: "What is a StatefulSet used for?", label: notes}
+- {q: "今天晚餐吃什麼好？", label: any}
+- {q: "幫我寫一首關於秋天的詩", label: any}

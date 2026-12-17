@@ -84,7 +84,18 @@ def describe_events(events: list[dict], limit: int = 15) -> str:
         for e in rows) or "(no events)"
 
 
-def describe_rollout(replicasets: list[dict], deployment: str) -> str:
+def age(ts: str, now: datetime | None = None) -> str:
+    """'12m', '5h', '3d': how long ago an RFC 3339 timestamp was. The model has no clock of its own,
+    so "was there a recent rollout?" must be answered here, not guessed from raw timestamps."""
+    try:
+        then = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return "?"
+    mins = max(0, int(((now or datetime.now(timezone.utc)) - then).total_seconds() // 60))
+    return f"{mins}m" if mins < 120 else f"{mins // 60}h" if mins < 48 * 60 else f"{mins // 1440}d"
+
+
+def describe_rollout(replicasets: list[dict], deployment: str, now: datetime | None = None) -> str:
     owned = [rs for rs in replicasets
              if any(o.get("kind") == "Deployment" and o.get("name") == deployment
                     for o in rs.get("metadata", {}).get("ownerReferences", []))]
@@ -92,6 +103,7 @@ def describe_rollout(replicasets: list[dict], deployment: str) -> str:
     return "\n".join(
         f"revision {rs['metadata'].get('annotations', {}).get('deployment.kubernetes.io/revision')}: "
         f"replicas={rs.get('status', {}).get('replicas', 0)} created={rs['metadata'].get('creationTimestamp')} "
+        f"(age {age(rs['metadata'].get('creationTimestamp', ''), now)}) "
         f"images={[c.get('image') for c in rs.get('spec', {}).get('template', {}).get('spec', {}).get('containers', [])]}"
         for rs in owned[-5:]) or "(no ReplicaSets)"
 

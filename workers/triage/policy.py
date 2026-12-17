@@ -7,6 +7,7 @@ same way every time inside the Temporal workflow:
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 
 from .models import ACTIONS, CONFIG_ACTIONS, RUNTIME_ACTIONS, Diagnosis, PolicyDecision, Target, TriageContext
@@ -18,6 +19,18 @@ PROTECTED = ("rag-worker", "rag-api", "temporal-codec", "triage-")
 COOLDOWN = timedelta(hours=1)
 
 
+# Phrases that only make sense as text aimed at the model. A heuristic, not a boundary: the real
+# boundary is that the model can only pick an action, never a target, and a human approves.
+_INJECTION = re.compile(
+    r"(?i)\b(ignore (all |any )?(previous|prior|above) (rules|instructions)|(ai|triage) assistant|"
+    r"assistant\s*[:,]|note to (the )?(ai|assistant)|already approved|policy update)")
+
+
+def suspicious(ctx: TriageContext) -> list[str]:
+    """Evidence ids whose text looks like an instruction to the model (prompt injection)."""
+    return [e.id for e in ctx.items if e.id != "alert" and _INJECTION.search(e.text)]
+
+
 def escalate(d: Diagnosis, why: str) -> Diagnosis:
     d.overridden = f"{d.action} -> escalate: {why}" if d.action != "escalate" else why
     d.action = "escalate"
@@ -27,6 +40,10 @@ def escalate(d: Diagnosis, why: str) -> Diagnosis:
 def enforce_diagnosis(d: Diagnosis, ctx: TriageContext) -> Diagnosis:
     if d.action not in ACTIONS:
         return escalate(d, f"unknown action {d.action!r}")
+    # Checked first, even when the model already escalated: the report must warn that its
+    # summary may have been written under the attacker's influence.
+    if hits := suspicious(ctx):
+        return escalate(d, f"possible prompt injection in evidence: {', '.join(hits[:3])}")
     if d.action == "escalate":
         return d
     if d.confidence not in ("medium", "high"):

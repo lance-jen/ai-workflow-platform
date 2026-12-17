@@ -29,6 +29,7 @@ dependencies = [
 dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pyyaml" },
 ]
 eval = [
     { name = "arize-phoenix-client" },
@@ -52,6 +53,7 @@ requires-dist = [
 dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 eval = [
     { name = "arize-phoenix-client", specifier = "==3.8.0" },

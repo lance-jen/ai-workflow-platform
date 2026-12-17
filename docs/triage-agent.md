@@ -13,6 +13,7 @@ Status: M1–M3 implemented; the stuck-Pod loop was run end to end to `remediate
 | 設定類動作 · Config actions | `policy.py` | `rollback_deployment`、`raise_memory_limit` 目前只**提出**，policy 一律升級並在報告寫明需要 PR（M4）。 | `rollback_deployment` and `raise_memory_limit` are **proposed only**: policy escalates and the report says a PR is needed (M4). |
 | 核准 · Approval | `https://triage.aiops.localhost` | 每位核准人一把金鑰（Secret `triage-approvers`，和 webhook token 分開），紀錄的核准人由金鑰決定；頁面無 JavaScript、嚴格 CSP。 | Each approver has a personal key (Secret `triage-approvers`, separate from the webhook token) and the recorded approver is the key's owner; the page has no JavaScript and a strict CSP. |
 | Demo 與故障注入 · Demo and faults | `workers/demo/shop_api.py`、`scripts/chaos.sh` | `stuck`、`errors`、`crash`、`oom`、`protected`、`reset`。 | `stuck`, `errors`, `crash`, `oom`, `protected`, `reset`. |
+| 評估 · Evaluation | `workers/eval/triage_cases.yaml`、[triage-eval.md](triage-eval.md) | 21 個情境（含 4 種 prompt injection）。修正後 runbook 情境 36/36 正確，錯誤建議送到核准 0/63（修正前 12/63）。 | 21 cases, including four prompt-injection attacks. After the fixes: 36/36 runbook cases correct, 0/63 wrong actions reaching approval (12/63 before). |
 | 告警 · Alerts | `deploy/apps/triage-agent/alerts.yaml` | `AppsPodCrashLooping`、`AppsContainerOOMKilled`、`ShopApiUnavailable`、`ShopApiHighErrorRate`。 | Same four alerts. |
 
 ## 1. 目標 · Goal

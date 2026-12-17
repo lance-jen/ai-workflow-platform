@@ -18,7 +18,7 @@ dependencies = [
 # and Temporal already orchestrates it.
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio"]
+dev = ["pytest", "pytest-asyncio", "pyyaml>=6.0.4"]  # pyyaml: eval case tests
 eval = [
     "arize-phoenix-client==3.8.0",
     "pyyaml>=6.0.4",

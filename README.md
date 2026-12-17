@@ -20,7 +20,7 @@ A local, GitOps-managed platform for durable AI workflows, built entirely on a l
 
 | 中文 | English |
 |---|---|
-| **SRE 告警分流 agent**：告警 → 唯讀蒐證 → RAG 查 runbook → LLM 診斷 → 確定性 policy → 人工核准 → 修復 → 驗證 → 事後報告（[docs/triage-agent.md](docs/triage-agent.md)） | **SRE alert-triage agent**: alert → read-only evidence → runbook retrieval → LLM diagnosis → deterministic policy → human approval → remediation → verification → postmortem draft ([docs/triage-agent.md](docs/triage-agent.md)) |
+| **SRE 告警分流 agent**：告警 → 唯讀蒐證 → RAG 查 runbook → LLM 診斷 → 確定性 policy → 人工核准 → 修復 → 驗證 → 事後報告（[docs/triage-agent.md](docs/triage-agent.md)）；評估集：錯誤建議送到核准 0/63（[docs/triage-eval.md](docs/triage-eval.md)） | **SRE alert-triage agent**: alert → read-only evidence → runbook retrieval → LLM diagnosis → deterministic policy → human approval → remediation → verification → postmortem draft ([docs/triage-agent.md](docs/triage-agent.md)); eval set: 0/63 wrong actions reaching approval ([docs/triage-eval.md](docs/triage-eval.md)) |
 | **SLO 與燃燒率告警**（promtool 單元測試）、**分散式 tracing**（Tempo、tail sampling、exemplar）、AI Ops 儀表板 | **SLOs with burn-rate alerts** (promtool-tested), **distributed tracing** (Tempo, tail sampling, exemplars), an AI Ops dashboard |
 | **供應鏈**：CI 釘選 SHA、Trivy、SBOM、cosign keyless 簽章、Kyverno 驗證（[docs/supply-chain.md](docs/supply-chain.md)） | **Supply chain**: SHA-pinned CI, Trivy, SBOM, cosign keyless signing, Kyverno verification ([docs/supply-chain.md](docs/supply-chain.md)) |
 | Demo 腳本與面試重點：[docs/demo.md](docs/demo.md) | Demo script and interview notes: [docs/demo.md](docs/demo.md) |

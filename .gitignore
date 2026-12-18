@@ -5,3 +5,15 @@ __pycache__/
 *.local.yaml
 kubeconfig*
 .DS_Store
+# Key material never belongs in the repo (SealedSecrets are the only committed credentials).
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+!deploy/platform/secrets/*.pub
+# Sealed Secrets controller key backups decrypt every SealedSecret in deploy/platform/secrets.
+sealed-secrets-key*
+*-master-key*.yaml
+.env.*

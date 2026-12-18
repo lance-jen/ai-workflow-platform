@@ -6,7 +6,8 @@
 #   scripts/ops-secrets.sh clients [--force]   token per MCP client -> apps-ops-mcp-clients.yaml
 #   scripts/ops-secrets.sh ansible [--force]   SSH key for the Ollama host -> apps-ops-ansible-ssh.yaml,
 #                                              prints the authorized_keys line to install on the host
-# Env: OPS_MCP_CLIENTS (default "opencode"), ANSIBLE_HOST (192.168.31.19), ANSIBLE_USER (lance),
+# Env: OPS_MCP_CLIENTS (default "opencode"); for "ansible", ANSIBLE_HOST and ANSIBLE_USER (the
+#      Ollama host's LAN address and SSH user, required, so the repo names neither) and
 #      ANSIBLE_FROM (source address the host sees; default this Mac's en0 address).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,7 +31,8 @@ clients)
 ansible)
   out=$dir/apps-ops-ansible-ssh.yaml
   if [ -f "$out" ] && [ "${2:-}" != --force ]; then echo "keep   $out"; exit 0; fi
-  host=${ANSIBLE_HOST:-192.168.31.19}; user=${ANSIBLE_USER:-lance}
+  host=${ANSIBLE_HOST:?set ANSIBLE_HOST to the Ollama host LAN address}
+  user=${ANSIBLE_USER:?set ANSIBLE_USER to the SSH user on the Ollama host}
   from=${ANSIBLE_FROM:-$(ipconfig getifaddr en0)}
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   ssh-keygen -q -t ed25519 -N '' -C "ops-ansible@aiops" -f "$tmp/id_ed25519"

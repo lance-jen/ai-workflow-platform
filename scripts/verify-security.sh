@@ -238,8 +238,10 @@ $K -n apps wait --for=condition=Ready pod/probe-mcp pod/probe-ansible --timeout=
 reach apps probe-mcp http://kube-prometheus-stack-prometheus.observability.svc:9090/-/ready "mcp: server reaches Prometheus"
 block apps probe-mcp http://litellm.ai-platform.svc:4000/health/liveliness "mcp: server cannot reach LiteLLM"
 block apps probe-mcp https://github.com "mcp: server cannot reach the internet"
-if tcp apps probe-ansible 192.168.31.19:22; then ok "ansible: worker reaches the Ollama host on 22"; else bad "ansible: worker cannot reach the Ollama host"; fi
-if tcp apps probe-mcp 192.168.31.19:22; then bad "ansible: MCP server reached the Ollama host's SSH"; else ok "ansible: other pods cannot reach the Ollama host's SSH"; fi
+# The host address comes from the live policy, so the script names no LAN address.
+OLLAMA_LAN=$($K -n apps get ciliumnetworkpolicy ops-ansible-egress -o jsonpath='{.spec.egress[0].toCIDR[0]}' | cut -d/ -f1)
+if tcp apps probe-ansible "$OLLAMA_LAN:22"; then ok "ansible: worker reaches the Ollama host on 22"; else bad "ansible: worker cannot reach the Ollama host"; fi
+if tcp apps probe-mcp "$OLLAMA_LAN:22"; then bad "ansible: MCP server reached the Ollama host's SSH"; else ok "ansible: other pods cannot reach the Ollama host's SSH"; fi
 block apps probe-ansible https://github.com "ansible: worker cannot reach the internet"
 $K -n apps delete pod probe-mcp probe-ansible --now >/dev/null 2>&1
 if $K -n apps get deploy triage-api >/dev/null 2>&1; then

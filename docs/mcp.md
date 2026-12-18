@@ -97,7 +97,7 @@ MCP `request_delete_pod` (client opencode) → triage run `ops-opencode-24966840
 | # | 中文 | English |
 |---|---|---|
 | 1 | `scripts/ops-secrets.sh clients`：產生每個 client 的 token 並封裝。 | `scripts/ops-secrets.sh clients`: a token per client, sealed. |
-| 2 | `scripts/ops-secrets.sh ansible`：產生 SSH 金鑰、固定主機金鑰（取自本機 `~/.ssh/known_hosts`）、封裝，並印出要加到主機 `authorized_keys` 的那一行。 | `scripts/ops-secrets.sh ansible`: an SSH key, the host key pinned from this Mac's `~/.ssh/known_hosts`, sealed; prints the line to add to the host's `authorized_keys`. |
+| 2 | `ANSIBLE_HOST=<LAN 位址> ANSIBLE_USER=<SSH 帳號> scripts/ops-secrets.sh ansible`（兩個都必填，repo 不寫死）：產生 SSH 金鑰、固定主機金鑰（取自本機 `~/.ssh/known_hosts`）、封裝，並印出要加到主機 `authorized_keys` 的那一行。 | `ANSIBLE_HOST=<LAN address> ANSIBLE_USER=<SSH user> scripts/ops-secrets.sh ansible` (both required; the repo hard-codes neither): an SSH key, the host key pinned from this Mac's `~/.ssh/known_hosts`, sealed; prints the line to add to the host's `authorized_keys`. |
 | 3 | `scripts/litellm-key.sh opencode apps qwen3-8b 2 60`：OpenCode 的 LiteLLM key。 | `scripts/litellm-key.sh opencode apps qwen3-8b 2 60`: OpenCode's LiteLLM key. |
 | 4 | `brew install opencode`，然後 `scripts/opencode.sh`。 | `brew install opencode`, then `scripts/opencode.sh`. |
 

@@ -25,7 +25,7 @@
 
 | 原因 · Cause | 動作 · Action |
 |---|---|
-| Tunnel 斷線 · Tunnel down | LaunchAgent 會自動重連；不行就 `scripts/ollama-tunnel.sh install reborn-docker` 重裝 · the LaunchAgent reconnects; if not, reinstall with `scripts/ollama-tunnel.sh install reborn-docker` |
+| Tunnel 斷線 · Tunnel down | LaunchAgent 會自動重連；不行就 `scripts/ollama-tunnel.sh install <ssh-host>`（`~/.ssh/config` 裡推論節點的 Host 名稱 · the inference node's Host entry in `~/.ssh/config`） 重裝 · the LaunchAgent reconnects; if not, reinstall with `scripts/ollama-tunnel.sh install reborn-docker` |
 | rag-worker 卡住 · rag-worker stuck | `kubectl -n apps rollout restart deploy/rag-worker` |
 | LiteLLM 429 | 檢查 virtual key 預算 · check the virtual key budget（LiteLLM UI） |
 | 模型冷啟動 · Model cold start | 等第一個請求載入完成；必要時在 Mac mini 設 `OLLAMA_KEEP_ALIVE` · wait for the first load; set `OLLAMA_KEEP_ALIVE` on the Mac mini if it recurs |

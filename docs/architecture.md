@@ -1,7 +1,8 @@
 # 架構圖 · Architecture Diagrams
 
-> 系統架構圖（draw.io）：[diagrams/architecture.drawio](diagrams/architecture.drawio)，[在 draw.io 開啟](https://app.diagrams.net/#Uhttps%3A%2F%2Fraw.githubusercontent.com%2Flance-jen%2Fai-workflow-platform%2Fmain%2Fdocs%2Fdiagrams%2Farchitecture.drawio)。
-> System architecture diagram (draw.io): [diagrams/architecture.drawio](diagrams/architecture.drawio), [open in draw.io](https://app.diagrams.net/#Uhttps%3A%2F%2Fraw.githubusercontent.com%2Flance-jen%2Fai-workflow-platform%2Fmain%2Fdocs%2Fdiagrams%2Farchitecture.drawio).
+> 架構圖（draw.io）· Architecture diagrams (draw.io):
+> - High-level（簡化版，三條主線 · simplified, three main paths）：[architecture-high-level.drawio](diagrams/architecture-high-level.drawio) · [在 draw.io 開啟 · open in draw.io](https://app.diagrams.net/#Uhttps%3A%2F%2Fraw.githubusercontent.com%2Flance-jen%2Fai-workflow-platform%2Fmain%2Fdocs%2Fdiagrams%2Farchitecture-high-level.drawio)
+> - 完整版 · Full：[architecture.drawio](diagrams/architecture.drawio) · [在 draw.io 開啟 · open in draw.io](https://app.diagrams.net/#Uhttps%3A%2F%2Fraw.githubusercontent.com%2Flance-jen%2Fai-workflow-platform%2Fmain%2Fdocs%2Fdiagrams%2Farchitecture.drawio)
 
 > 中英對照。技術名詞保留英文。圖用 Mermaid 撰寫，GitHub 會直接渲染。
 > Bilingual (Traditional Chinese / English). Technical terms stay in English. Diagrams are Mermaid, rendered by GitHub.

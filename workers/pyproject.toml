@@ -5,16 +5,16 @@ description = "Temporal workers for the AI workflow platform"
 requires-python = ">=3.12"
 dependencies = [
     "temporalio[opentelemetry]==1.38.0",
-    "openai==3.66.0",                       # talks to the LiteLLM proxy (OpenAI-compatible)
+    "openai==3.74.1",                       # talks to the LiteLLM proxy (OpenAI-compatible)
     "psycopg[binary,pool]==3.3.10",
     "pgvector==0.5.1",
-    "opentelemetry-sdk==1.46.1",
-    "opentelemetry-exporter-otlp-proto-http==1.46.1",
+    "opentelemetry-sdk==1.46.2",
+    "opentelemetry-exporter-otlp-proto-http==1.46.2",
     "opentelemetry-instrumentation-httpx",  # propagates traceparent to LiteLLM
     "httpx==0.29.0",
     "cryptography==51.0.1",                  # AES-GCM payload codec (rag/codec.py)
-    "slack-sdk==3.52.0",                     # Slack ChatOps (Socket Mode, triage/slack.py)
-    "mcp==2.3.0",                            # ops MCP server (ops/mcp_server.py, streamable HTTP)
+    "slack-sdk==3.53.0",                     # Slack ChatOps (Socket Mode, triage/slack.py)
+    "mcp==2.4.0",                            # ops MCP server (ops/mcp_server.py, streamable HTTP)
     "ansible-core==2.21.7",                  # allow-listed playbooks on the Ollama host (ops/ansible.py)
 ]
 # LangGraph arrives with the alert-triage agent (multi-step tool use); the RAG flow is linear
@@ -23,7 +23,7 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "pyyaml>=6.0.4"]  # pyyaml: eval case tests
 eval = [
-    "arize-phoenix-client==3.8.0",
+    "arize-phoenix-client==5.1.1",
     "pyyaml>=6.0.4",
 ]
 
